@@ -1,0 +1,4 @@
+# Interim dev image for the pure-Rust core until the ros_node-rs template
+# (ros_node-rs#1) provides the module Dockerfile. Adds clippy/rustfmt for `just lint`.
+FROM rust:1-bookworm
+RUN rustup component add clippy rustfmt
