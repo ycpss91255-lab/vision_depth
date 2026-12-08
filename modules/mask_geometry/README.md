@@ -212,7 +212,9 @@ just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 nod
 just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 ```
 
-repo 根目錄的 `just test` 會先檢查 CI workflow，再跑本模組的 `just test`。
+映像是 `Dockerfile` 的 `devel-test` stage：`devel-base`（共用映像＋vision_interfaces＋PyYAML／jsonschema）→ `devel` → `devel-test`（從 base 的 test-tools 映像複製 bats）。`TEST_TOOLS_IMAGE` 由 `.base/script/ci/testtools_image.sh` 依 `.base/.version` 算出，並帶 `--build-context base=<repo>/.base`，與 CI 相同。
+
+CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Dockerfile（amd64、arm64），必要 check `gate` 再跑 repo 根目錄的 `just test`（含本模組的 `just test`）與 `just lint`（含本模組的 `just lint`）。詳見 [repo README〈測試與 CI〉](../../README.md#測試與-ci)。
 
 - 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
 - 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、配對、`module.toml` 與參數檔 port 一致、log 等級與限流。
@@ -221,4 +223,3 @@ repo 根目錄的 `just test` 會先檢查 CI workflow，再跑本模組的 `jus
 ## 目前未完成
 
 - **排程器整合**：訂閱 `StepCommand`、發布 `StepStatus`（DONE 時 detail 為跳過清單、FAILED 時為失敗原因）、套用接線公告（執行中改 port → topic 對應），等 [pipeline_scheduler#2](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/2) 第二刀。`ros/src/main.rs` 以 `scheduler hook` 註解標出掛點；目前每個配對到的 request 都直接處理。
-- **CI**：repo 根目錄的 `.github/workflows/gate.yml`（必要 check `gate`，在 Docker 內跑 `just test`）是暫用 gate；repo 根目錄的 `.base`、`setup.toml`、`.github/workflows/main.yaml`（對 `modules/*` 跑 matrix）待定。
