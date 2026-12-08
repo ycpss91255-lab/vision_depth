@@ -25,11 +25,15 @@
 //!       * Frame and SegmentationResult request_id differ (text quotes both);
 //!       * frame-level input errors: unsupported depth encoding (quoted),
 //!         invalid intrinsics (text names the field, e.g. fx).
-//!   `skipped_detail(&[Skipped]) -> String`: the StepStatus.detail text for
-//!   a DONE step with skipped objects:
-//!     ""                                              (none skipped)
-//!     "skipped 1 object: A/0: <reason>"
-//!     "skipped 2 objects: A/0: <reason>; B/4: <reason>"
+//!
+//! `skipped_detail(&[Skipped]) -> String`: the StepStatus.detail text for
+//! a DONE step with skipped objects:
+//!
+//! ```text
+//! ""                                                (none skipped)
+//! "skipped 1 object: A/0: <reason>"
+//! "skipped 2 objects: A/0: <reason>; B/4: <reason>"
+//! ```
 
 mod common;
 

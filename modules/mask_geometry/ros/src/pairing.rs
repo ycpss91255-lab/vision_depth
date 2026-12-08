@@ -29,13 +29,9 @@ impl Pairer {
 
     /// The pair, once the segmentation of the same request_id is in.
     pub fn push_frame(&mut self, frame: Frame) -> Option<(Frame, SegmentationResult)> {
-        let id = &frame.header.request_id;
-        if let Some(i) = self
-            .segmentations
-            .iter()
-            .position(|s| &s.header.request_id == id)
-        {
-            let seg = self.segmentations.remove(i)?;
+        if let Some(seg) = take(&mut self.segmentations, &frame.header.request_id, |s| {
+            &s.header.request_id
+        }) {
             return Some((frame, seg));
         }
         push_bounded(&mut self.frames, frame, self.max_pending, "frame", |f| {
@@ -49,9 +45,9 @@ impl Pairer {
         &mut self,
         seg: SegmentationResult,
     ) -> Option<(Frame, SegmentationResult)> {
-        let id = &seg.header.request_id;
-        if let Some(i) = self.frames.iter().position(|f| &f.header.request_id == id) {
-            let frame = self.frames.remove(i)?;
+        if let Some(frame) = take(&mut self.frames, &seg.header.request_id, |f| {
+            &f.header.request_id
+        }) {
             return Some((frame, seg));
         }
         push_bounded(
@@ -65,6 +61,14 @@ impl Pairer {
     }
 }
 
+/// Removes and returns the oldest pending message of request `id`.
+fn take<T>(queue: &mut VecDeque<T>, id: &str, request_id: impl Fn(&T) -> &String) -> Option<T> {
+    let i = queue.iter().position(|m| request_id(m) == id)?;
+    queue.remove(i)
+}
+
+/// Appends `item`, first dropping (with a warning) the oldest messages
+/// while `queue` holds `max` or more.
 fn push_bounded<T>(
     queue: &mut VecDeque<T>,
     item: T,
