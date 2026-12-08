@@ -12,13 +12,19 @@ repo of several modules (coordinator decision A, vision_depth#1).
       linux/amd64 + linux/arm64, merge_group_same_repo from
       merge-group-trust
     - a summary job whose check name is exactly `gate`: no `uses`, no
-      `strategy`, `if: always()`, needs the build job, fails unless every
+      `strategy`, `if:` exactly `always()` (with or without `${{ }}`;
+      `!always()`, `always() && x` ... fail), needs the build job, fails unless every
       needed job succeeded, runs `just test` and `just lint`
   .github/workflows/gate.yml is gone (replaced by main.yaml)
   .base/.version is v0.43.0-rc9 (base imported as a subtree)
   setup.toml: the first [[image.rules]] is a fixed `string:` name that is
     not a name every repo in the workspace would share
-  root justfile has `test` and `lint` recipes
+  root justfile has `test` and `lint` recipes, and each of them runs that
+    recipe of every modules/*/justfile: the recipe lines are run (sh) in a
+    scratch copy of the repo layout under the system temp dir, holding the
+    real modules plus one extra probe module, with `just` and `docker`
+    replaced by stubs that log their calls; a module list written out by
+    hand misses the probe. Nothing is created in the repo.
   each module Dockerfile: stages devel and devel-test (devel-test FROM
     devel), test-tools via ARG TEST_TOOLS_IMAGE, runtime and runtime-test
     both or neither, built on ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base;
@@ -32,7 +38,10 @@ Prints PASS/FAIL per check; exit 1 if any failed. Needs PyYAML.
 import glob
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -194,8 +203,12 @@ def t_gate_job():
         errs.append("gate calls a reusable workflow (check would be 'gate / ...')")
     if "strategy" in g:
         errs.append("gate has a strategy (matrix check names are 'gate (...)')")
-    if "always()" not in str(g.get("if", "")):
-        errs.append("gate has no `if: always()`")
+    cond = re.sub(r"\s+", "", str(g.get("if", "")))
+    m = re.fullmatch(r"\$\{\{(.*)\}\}", cond)
+    if m:
+        cond = m.group(1)
+    if cond != "always()":
+        errs.append("gate's `if` is %r, not exactly always()" % g.get("if"))
     bname, _ = the_build_job()
     if bname not in needs(g):
         errs.append("gate does not need %s" % bname)
@@ -249,6 +262,138 @@ def t_root_justfile():
         text = f.read()
     missing = [r for r in ("test", "lint") if not re.search(r"^%s\s*:" % r, text, re.M)]
     return not missing, "root justfile lacks recipes %s" % missing
+
+
+PROBE_MODULE = "zz_ci_probe_module"
+
+STUB = """#!/bin/sh
+# Stub: log the call (cwd, then each argument on its own line), succeed.
+{ echo "CALL $(pwd)"; for a in "$@"; do echo "ARG $a"; done; echo END; } >> "$CALL_LOG"
+"""
+
+
+def recipe_body(text, recipe):
+    """Lines of `recipe` in a justfile (continuations joined), or None."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if re.match(r"^@?%s(\s+[^:=]*)?:(?!=)" % re.escape(recipe), line):
+            body = []
+            for l in lines[i + 1:]:
+                if l.strip() == "":
+                    if body and body[-1].endswith("\\"):
+                        continue
+                    break
+                if not l[:1].isspace():
+                    break
+                body.append(l.strip())
+            joined, cur = [], ""
+            for l in body:
+                if l.startswith("#") and not cur and not l.startswith("#!"):
+                    continue
+                cur += l[:-1] + " " if l.endswith("\\") else l
+                if not l.endswith("\\"):
+                    joined.append(cur)
+                    cur = ""
+            return joined
+    return None
+
+
+def calls_module(log_text, tmp, module, recipe):
+    """True if the log has a `just` call running `recipe` of module's justfile."""
+    mdir = os.path.join(tmp, "modules", module)
+    for block in log_text.split("END\n"):
+        lines = block.splitlines()
+        if not lines or not lines[0].startswith("CALL "):
+            continue
+        cwd = os.path.normpath(lines[0][5:])
+        args = [l[4:] for l in lines[1:] if l.startswith("ARG ")]
+        if recipe not in args:
+            continue
+        jf = None
+        for i, a in enumerate(args):
+            if a in ("-f", "--justfile") and i + 1 < len(args):
+                jf = args[i + 1]
+            elif a.startswith("--justfile="):
+                jf = a.split("=", 1)[1]
+            elif a in ("-d", "--working-directory") and i + 1 < len(args) and jf is None:
+                jf = os.path.join(args[i + 1], "justfile")
+        if jf is None:
+            jf = os.path.join(cwd, "justfile")
+        if os.path.normpath(os.path.join(cwd, jf)) == os.path.join(mdir, "justfile"):
+            return True
+    return False
+
+
+def run_recipe(recipe):
+    """Run the root `recipe` in a scratch layout with stubs; returns
+    (missed modules, detail)."""
+    with open("justfile", encoding="utf-8") as f:
+        text = f.read()
+    body = recipe_body(text, recipe)
+    if not body:
+        return None, "no recipe %s in the root justfile" % recipe
+    variables = dict(re.findall(r'^([A-Za-z_][A-Za-z0-9_-]*)\s*:=\s*"([^"]*)"', text, re.M))
+    real = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob("modules/*/justfile"))
+    if not real:
+        return None, "no modules/*/justfile"
+    tmp = tempfile.mkdtemp(prefix="ci_justfile_probe_")
+    try:
+        tmp = os.path.realpath(tmp)
+        for m in real + [PROBE_MODULE]:
+            os.makedirs(os.path.join(tmp, "modules", m))
+            with open(os.path.join(tmp, "modules", m, "justfile"), "w") as f:
+                f.write("test:\n    true\nlint:\n    true\n")
+        shutil.copy("justfile", os.path.join(tmp, "justfile"))
+        bindir = os.path.join(tmp, ".stubbin")
+        os.makedirs(bindir)
+        for tool in ("just", "docker"):
+            path = os.path.join(bindir, tool)
+            with open(path, "w") as f:
+                f.write(STUB)
+            os.chmod(path, 0o755)
+        log = os.path.join(tmp, ".calls.log")
+        open(log, "w").close()
+        env = dict(os.environ, PATH=bindir + os.pathsep + os.environ.get("PATH", ""), CALL_LOG=log)
+        variables["root"] = tmp
+
+        def interp(line):
+            def one(m):
+                expr = m.group(1).strip()
+                if expr == "justfile_directory()":
+                    return tmp
+                return variables.get(expr, m.group(0))
+            return re.sub(r"\{\{(.*?)\}\}", one, line)
+
+        if body[0].startswith("#!"):
+            script = os.path.join(tmp, ".recipe")
+            with open(script, "w") as f:
+                f.write("\n".join(interp(l) for l in body) + "\n")
+            os.chmod(script, 0o755)
+            cmds = [[script]]
+        else:
+            cmds = [["sh", "-cu", interp(l.lstrip("@-"))] for l in body]
+        for cmd in cmds:
+            r = subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, text=True)
+            if r.returncode != 0:
+                return None, "recipe %s line failed under stubs: %s %s" % (recipe, cmd[-1], r.stderr.strip())
+        with open(log) as f:
+            calls = f.read()
+        missed = [m for m in real + [PROBE_MODULE] if not calls_module(calls, tmp, m, recipe)]
+        return missed, ""
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def t_root_recipes_cover_modules():
+    errs = []
+    for recipe in ("test", "lint"):
+        missed, why = run_recipe(recipe)
+        if missed is None:
+            errs.append(why)
+        elif missed:
+            errs.append("root `just %s` does not run `%s` of modules %s (%s is a probe added for this "
+                        "check: list modules/* instead of naming them)" % (recipe, recipe, missed, PROBE_MODULE))
+    return not errs, "; ".join(errs)
 
 
 # ---- module Dockerfiles --------------------------------------------------------
@@ -344,12 +489,13 @@ CHECKS = [
     ("the build job's matrix is the modules (modules/*/Dockerfile)", t_build_matrix_is_modules),
     ("build inputs: context_path/image_name from the matrix, amd64+arm64, merge_group_same_repo",
      t_build_inputs),
-    ("a job named exactly gate: no uses, no matrix, if always(), needs the build", t_gate_job),
+    ("a job named exactly gate: no uses, no matrix, if exactly always(), needs the build", t_gate_job),
     ("gate checks needs.*.result and runs just test and just lint", t_gate_steps),
     (".base/.version is " + BASE_VERSION, t_base_version),
     (".base carries the just pin and installer the gate uses", t_base_subtree_tools),
     ("setup.toml first image rule is a fixed, non-shared name", t_setup_toml_image_rule),
     ("root justfile has test and lint", t_root_justfile),
+    ("root just test / lint run every modules/*/justfile (probe module added)", t_root_recipes_cover_modules),
     ("module Dockerfiles: devel, devel-test FROM devel, test-tools, runtime pair", t_stages),
     ("module Dockerfiles build on " + RUST_BASE, t_rust_base),
     ("module Dockerfiles: COPY sources exist in the module build context", t_copy_sources_in_context),
