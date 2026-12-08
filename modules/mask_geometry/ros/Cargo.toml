@@ -1,0 +1,21 @@
+[package]
+name = "mask_geometry_ros"
+description = "ROS 2 layer of mask_geometry: wraps mask_geometry_core with rclrs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+log.workspace = true
+mask_geometry_core.workspace = true
+rclrs.workspace = true
+ros-env.workspace = true
+
+[dev-dependencies]
+# module.toml is checked with the scheduler's own parser (pinned commit).
+pipeline_scheduler_contract = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", rev = "a42de2e8fcba8c7807251ca949d291bbc75a1248" }
+# Reads config/mask_geometry.param.yaml in the tests.
+serde_yaml = "0.9"

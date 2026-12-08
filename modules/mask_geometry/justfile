@@ -1,19 +1,23 @@
-# Runs inside Docker only (workspace rule). Interim image until the
-# ros_node-rs template (ros_node-rs#1) provides the real one.
-image := "vision_depth-mask_geometry-dev"
+# Runs inside Docker only (workspace rule): the module test image is the
+# ros_node-rs shared image plus vision_interfaces, jsonschema and bats
+# (Dockerfile).
+image := "vision_depth-mask_geometry-test"
 root := justfile_directory()
 
 _image:
-    docker build -q -t {{image}} -f "{{root}}/Dockerfile.dev" "{{root}}" >/dev/null
+    docker build -q -t {{image}} -f "{{root}}/Dockerfile" "{{root}}" >/dev/null
 
-_cargo +args: _image
+# Run a command in the image, module mounted at /work, ROS sourced.
+_run +args: _image
     docker run --rm -u "$(id -u):$(id -g)" \
-        -e CARGO_HOME=/work/.cargo-home -e CARGO_TARGET_DIR=/work/target \
-        -v "{{root}}:/work" -w /work {{image}} cargo {{args}}
+        -e HOME=/tmp/home -e CARGO_HOME=/work/.cargo-home -e CARGO_TARGET_DIR=/work/target \
+        -v "{{root}}:/work" -w /work {{image}} script/in_env.sh {{args}}
 
+# cargo test --workspace, then the bats specs (test/bats/).
 test:
-    just _cargo test --workspace
+    just -f "{{root}}/justfile" _run script/test.sh
 
 lint:
-    just _cargo clippy --workspace --all-targets -- -D warnings
-    just _cargo fmt --all -- --check
+    just -f "{{root}}/justfile" _run cargo clippy --workspace --all-targets -- -D warnings
+    just -f "{{root}}/justfile" _run cargo fmt --all -- --check
+    just -f "{{root}}/justfile" _run sh script/lint/param_no_default.sh core ros
