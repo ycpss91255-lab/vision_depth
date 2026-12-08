@@ -1,0 +1,80 @@
+//! 3x3 symmetric eigen-decomposition (cyclic Jacobi), no external crates.
+
+use crate::Point3;
+
+/// Symmetric 3x3 matrix, stored full for simple Jacobi rotations.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Sym3 {
+    pub(crate) a: [[f64; 3]; 3],
+}
+
+impl Sym3 {
+    /// `self += v vᵀ`.
+    pub(crate) fn add_outer(&mut self, v: Point3) {
+        let v = [v.x, v.y, v.z];
+        for (i, row) in self.a.iter_mut().enumerate() {
+            for (j, e) in row.iter_mut().enumerate() {
+                *e += v[i] * v[j];
+            }
+        }
+    }
+}
+
+/// Unit eigenvector of the smallest eigenvalue.
+pub(crate) fn smallest_eigenvector(m: &Sym3) -> Point3 {
+    let mut a = m.a;
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for _sweep in 0..50 {
+        let off = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];
+        if off == 0.0 {
+            break;
+        }
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q] == 0.0 {
+                continue;
+            }
+            // Rotation angle that zeroes a[p][q] (Numerical Recipes form).
+            let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+            let c = 1.0 / (t * t + 1.0).sqrt();
+            let s = t * c;
+            // a <- Jᵀ a J
+            for k in 0..3 {
+                let akp = a[k][p];
+                let akq = a[k][q];
+                a[k][p] = c * akp - s * akq;
+                a[k][q] = s * akp + c * akq;
+            }
+            for k in 0..3 {
+                let apk = a[p][k];
+                let aqk = a[q][k];
+                a[p][k] = c * apk - s * aqk;
+                a[q][k] = s * apk + c * aqk;
+            }
+            // v <- v J (columns are eigenvectors)
+            for row in v.iter_mut() {
+                let vp = row[p];
+                let vq = row[q];
+                row[p] = c * vp - s * vq;
+                row[q] = s * vp + c * vq;
+            }
+        }
+    }
+    let mut k = 0;
+    for i in 1..3 {
+        if a[i][i] < a[k][k] {
+            k = i;
+        }
+    }
+    let n = Point3 {
+        x: v[0][k],
+        y: v[1][k],
+        z: v[2][k],
+    };
+    let len = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
+    Point3 {
+        x: n.x / len,
+        y: n.y / len,
+        z: n.z / len,
+    }
+}
