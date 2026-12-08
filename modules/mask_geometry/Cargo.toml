@@ -1,0 +1,5 @@
+[workspace]
+# Matches the planned ros_node-rs template layout (core + ros).
+# `ros/` is added when ros_node-rs#1 lands.
+members = ["core"]
+resolver = "2"
