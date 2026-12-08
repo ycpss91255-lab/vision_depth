@@ -1,16 +1,24 @@
 //! mask_geometry core: mask + aligned depth + camera intrinsics
 //! -> point cloud, center point and fitted plane, in the camera frame (D25, D28).
 //! Pure Rust; never imports ROS (D9).
+//!
+//! Entry point: [`compute`]. Failures are reported as [`GeometryError`], whose
+//! `Display` text is the human-readable FAILED reason.
 
+mod cloud;
 mod linalg;
+mod plane;
 mod rng;
+mod vec3;
 
 use std::fmt;
 
-use linalg::{smallest_eigenvector, Sym3};
-use rng::SplitMix64;
+use cloud::backproject;
+use plane::fit_plane;
+use vec3::centroid;
 
-/// Pinhole camera intrinsics (pixels).
+/// Pinhole camera intrinsics, in pixels. Only intrinsics are used; the camera
+/// pose (extrinsics) belongs to the robot's tf (D28).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Intrinsics {
     pub fx: f64,
@@ -19,7 +27,8 @@ pub struct Intrinsics {
     pub cy: f64,
 }
 
-/// Depth in metres, row-major. `0`, NaN and ±inf are invalid.
+/// Depth image aligned to the mask, in metres, row-major
+/// (`data[v * width + u]`). `0`, NaN and ±inf mean "no reading".
 #[derive(Debug, Clone, PartialEq)]
 pub struct DepthImage {
     pub width: usize,
@@ -27,7 +36,7 @@ pub struct DepthImage {
     pub data: Vec<f32>,
 }
 
-/// Object mask, row-major.
+/// Object mask, row-major (`data[v * width + u]`); `true` = object pixel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mask {
     pub width: usize,
@@ -35,7 +44,8 @@ pub struct Mask {
     pub data: Vec<bool>,
 }
 
-/// Algorithm parameters.
+/// Algorithm parameters (D38). Check them with [`Params::validate`];
+/// [`compute`] does so itself.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Params {
     /// Valid depth is the closed interval `[min_depth_m, max_depth_m]`.
@@ -45,6 +55,7 @@ pub struct Params {
     pub min_valid_points: usize,
     /// Point-to-plane distance `<=` this counts as an inlier.
     pub ransac_distance_threshold_m: f64,
+    /// Number of RANSAC 3-point samples (no early exit).
     pub ransac_max_iterations: usize,
     /// Seed of the deterministic RANSAC sampler.
     pub ransac_seed: u64,
@@ -52,6 +63,7 @@ pub struct Params {
     pub min_inlier_ratio: f64,
 }
 
+/// Point or vector in the camera frame, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point3 {
     pub x: f64,
@@ -65,11 +77,14 @@ pub struct Point3 {
 pub struct Plane {
     pub normal: Point3,
     pub d: f64,
+    /// Fraction of all valid points within `ransac_distance_threshold_m` of
+    /// the final (refined) plane.
     pub inlier_ratio: f64,
     /// RMS point-to-plane distance of the inliers.
     pub rms_error_m: f64,
 }
 
+/// Result of [`compute`] for one object, camera frame (D25).
 pub struct Geometry {
     /// Valid mask points in row-major pixel order.
     pub points: Vec<Point3>,
@@ -78,6 +93,8 @@ pub struct Geometry {
     pub plane: Plane,
 }
 
+/// Why [`compute`] failed (the FAILED reason). `Display` includes the
+/// offending numbers.
 #[derive(Debug, PartialEq)]
 pub enum GeometryError {
     /// Sizes as `(width, height)`.
@@ -85,11 +102,15 @@ pub enum GeometryError {
         mask: (usize, usize),
         depth: (usize, usize),
     },
+    /// A [`Params`] field is out of range; the message names it.
     InvalidParams(String),
+    /// Fewer valid depth points in the mask than `min_valid_points`.
     TooFewValidPoints {
         found: usize,
         required: usize,
     },
+    /// RANSAC found no usable sample, or the inlier ratio is below
+    /// `min_inlier_ratio`.
     PlaneFitFailed(String),
 }
 
@@ -114,6 +135,10 @@ impl fmt::Display for GeometryError {
 impl std::error::Error for GeometryError {}
 
 impl Params {
+    /// Reject out-of-range values with [`GeometryError::InvalidParams`]:
+    /// `0 <= min_depth_m < max_depth_m`, `min_valid_points >= 3`,
+    /// `ransac_distance_threshold_m > 0`, `ransac_max_iterations >= 1`,
+    /// `min_inlier_ratio` in `[0, 1]`. NaN is rejected everywhere.
     pub fn validate(&self) -> Result<(), GeometryError> {
         let invalid = |msg: String| Err(GeometryError::InvalidParams(msg));
         // `!(a >= b)` style comparisons also reject NaN.
@@ -151,7 +176,22 @@ impl Params {
     }
 }
 
-/// Back-project the valid masked depth, then fit a plane (RANSAC + least squares).
+/// Compute the geometry of one masked object.
+///
+/// Steps:
+/// 1. validate `p` ([`GeometryError::InvalidParams`]);
+/// 2. check that mask and depth have the same `(width, height)`
+///    ([`GeometryError::SizeMismatch`]);
+/// 3. back-project the masked pixels with valid depth (finite, non-zero, in
+///    `[min_depth_m, max_depth_m]`) into camera-frame points;
+/// 4. require at least `min_valid_points` of them
+///    ([`GeometryError::TooFewValidPoints`]);
+/// 5. `center` = centroid of all valid points;
+/// 6. fit a plane with RANSAC + least-squares refinement, normal facing the
+///    camera ([`GeometryError::PlaneFitFailed`] when the inlier ratio is below
+///    `min_inlier_ratio`).
+///
+/// Deterministic: the same inputs and `ransac_seed` give bit-identical output.
 pub fn compute(
     mask: &Mask,
     depth: &DepthImage,
@@ -174,171 +214,11 @@ pub fn compute(
         });
     }
 
-    let center = centroid(points.iter());
+    let center = centroid(&points);
     let plane = fit_plane(&points, center, p)?;
     Ok(Geometry {
         points,
         center,
         plane,
     })
-}
-
-fn backproject(mask: &Mask, depth: &DepthImage, k: &Intrinsics, p: &Params) -> Vec<Point3> {
-    let mut out = Vec::new();
-    for v in 0..depth.height {
-        for u in 0..depth.width {
-            let i = v * depth.width + u;
-            if !mask.data[i] {
-                continue;
-            }
-            let z = depth.data[i] as f64;
-            if !z.is_finite() || z == 0.0 || z < p.min_depth_m || z > p.max_depth_m {
-                continue;
-            }
-            out.push(Point3 {
-                x: (u as f64 - k.cx) * z / k.fx,
-                y: (v as f64 - k.cy) * z / k.fy,
-                z,
-            });
-        }
-    }
-    out
-}
-
-fn fit_plane(points: &[Point3], center: Point3, p: &Params) -> Result<Plane, GeometryError> {
-    let n = points.len();
-    let thr = p.ransac_distance_threshold_m;
-
-    // RANSAC: keep the 3-point hypothesis with the most inliers.
-    let mut rng = SplitMix64::new(p.ransac_seed);
-    let mut best: Option<(Point3, f64)> = None;
-    let mut best_count = 0;
-    for _ in 0..p.ransac_max_iterations {
-        let a = points[rng.below(n)];
-        let b = points[rng.below(n)];
-        let c = points[rng.below(n)];
-        let Some(h) = plane_from_three(a, b, c) else {
-            continue; // degenerate sample (duplicate or collinear)
-        };
-        let count = points.iter().filter(|&&q| distance(h, q) <= thr).count();
-        if count > best_count {
-            best_count = count;
-            best = Some(h);
-        }
-    }
-    let Some(hyp) = best else {
-        return Err(GeometryError::PlaneFitFailed(format!(
-            "no non-degenerate 3-point sample in {} iterations over {n} points",
-            p.ransac_max_iterations
-        )));
-    };
-
-    // Least-squares refinement on the RANSAC inliers, then re-score.
-    let inliers: Vec<Point3> = points
-        .iter()
-        .copied()
-        .filter(|&q| distance(hyp, q) <= thr)
-        .collect();
-    let (mut normal, mut d) = least_squares_plane(&inliers);
-    if dot(normal, center) > 0.0 {
-        normal = scale(normal, -1.0);
-        d = -d;
-    }
-
-    let mut count = 0usize;
-    let mut sq = 0.0;
-    for &q in points {
-        let e = distance((normal, d), q);
-        if e <= thr {
-            count += 1;
-            sq += e * e;
-        }
-    }
-    let inlier_ratio = count as f64 / n as f64;
-    if inlier_ratio < p.min_inlier_ratio {
-        return Err(GeometryError::PlaneFitFailed(format!(
-            "inlier ratio {inlier_ratio:.4} ({count}/{n}) below min_inlier_ratio {}",
-            p.min_inlier_ratio
-        )));
-    }
-    let rms_error_m = if count > 0 {
-        (sq / count as f64).sqrt()
-    } else {
-        0.0
-    };
-    Ok(Plane {
-        normal,
-        d,
-        inlier_ratio,
-        rms_error_m,
-    })
-}
-
-/// Unit normal and `d` of the plane through three points; `None` if degenerate.
-fn plane_from_three(a: Point3, b: Point3, c: Point3) -> Option<(Point3, f64)> {
-    let nrm = cross(sub(b, a), sub(c, a));
-    let len = dot(nrm, nrm).sqrt();
-    if !(len > 1e-12) {
-        return None;
-    }
-    let n = scale(nrm, 1.0 / len);
-    Some((n, -dot(n, a)))
-}
-
-/// Total least squares: normal = eigenvector of the smallest covariance eigenvalue.
-fn least_squares_plane(pts: &[Point3]) -> (Point3, f64) {
-    let c = centroid(pts.iter());
-    let mut m = Sym3::default();
-    for &q in pts {
-        m.add_outer(sub(q, c));
-    }
-    let n = smallest_eigenvector(&m);
-    (n, -dot(n, c))
-}
-
-fn distance((n, d): (Point3, f64), q: Point3) -> f64 {
-    (dot(n, q) + d).abs()
-}
-
-fn centroid<'a>(pts: impl ExactSizeIterator<Item = &'a Point3>) -> Point3 {
-    let len = pts.len() as f64;
-    let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
-    for q in pts {
-        x += q.x;
-        y += q.y;
-        z += q.z;
-    }
-    Point3 {
-        x: x / len,
-        y: y / len,
-        z: z / len,
-    }
-}
-
-fn sub(a: Point3, b: Point3) -> Point3 {
-    Point3 {
-        x: a.x - b.x,
-        y: a.y - b.y,
-        z: a.z - b.z,
-    }
-}
-
-fn scale(a: Point3, s: f64) -> Point3 {
-    Point3 {
-        x: a.x * s,
-        y: a.y * s,
-        z: a.z * s,
-    }
-}
-
-fn dot(a: Point3, b: Point3) -> f64 {
-    a.x * b.x + a.y * b.y + a.z * b.z
-}
-
-fn cross(a: Point3, b: Point3) -> Point3 {
-    Point3 {
-        x: a.y * b.z - a.z * b.y,
-        y: a.z * b.x - a.x * b.z,
-        z: a.x * b.y - a.y * b.x,
-    }
 }

@@ -1,5 +1,6 @@
 //! 3x3 symmetric eigen-decomposition (cyclic Jacobi), no external crates.
 
+use crate::vec3::norm;
 use crate::Point3;
 
 /// Symmetric 3x3 matrix, stored full for simple Jacobi rotations.
@@ -20,11 +21,14 @@ impl Sym3 {
     }
 }
 
-/// Unit eigenvector of the smallest eigenvalue.
+/// Maximum number of Jacobi sweeps; a 3x3 matrix converges in far fewer.
+const MAX_SWEEPS: usize = 50;
+
+/// Unit eigenvector of the smallest eigenvalue of `m`.
 pub(crate) fn smallest_eigenvector(m: &Sym3) -> Point3 {
     let mut a = m.a;
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    for _sweep in 0..50 {
+    for _sweep in 0..MAX_SWEEPS {
         let off = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];
         if off == 0.0 {
             break;
@@ -60,6 +64,7 @@ pub(crate) fn smallest_eigenvector(m: &Sym3) -> Point3 {
             }
         }
     }
+    // `a` is now (numerically) diagonal: pick the smallest eigenvalue's column.
     let mut k = 0;
     for i in 1..3 {
         if a[i][i] < a[k][k] {
@@ -71,7 +76,7 @@ pub(crate) fn smallest_eigenvector(m: &Sym3) -> Point3 {
         y: v[1][k],
         z: v[2][k],
     };
-    let len = (n.x * n.x + n.y * n.y + n.z * n.z).sqrt();
+    let len = norm(n);
     Point3 {
         x: n.x / len,
         y: n.y / len,
