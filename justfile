@@ -13,3 +13,7 @@ test:
 test-ci:
     docker run --rm -u "$(id -u):$(id -g)" -v "{{root}}:/repo:ro" -w /repo \
         {{ci_image}} python3 -I tests/ci/ci_workflow_test.py
+
+# Every module's lint (clippy, rustfmt, no parameter default in code).
+lint:
+    just -f "{{root}}/modules/mask_geometry/justfile" lint
