@@ -4,7 +4,7 @@
 use crate::linalg::{eigen, Sym3};
 use crate::rng::SplitMix64;
 use crate::vec3::{centroid, cross, dot, norm, scale, sub};
-use crate::{GeometryError, Params, Plane, Point3};
+use crate::{Params, Plane, PlaneStatus, Point3};
 
 /// A 3-point RANSAC sample is degenerate (duplicate or collinear points) when
 /// the sine of the angle between its two edge vectors `a`, `b` is at most
@@ -47,44 +47,55 @@ impl PlaneEq {
     fn distance(&self, q: Point3) -> f64 {
         (dot(self.normal, q) + self.d).abs()
     }
-
-    /// Flip the plane so that `normal·toward < 0`, i.e. the normal points from
-    /// `toward` back to the camera origin.
-    fn facing_camera(self, toward: Point3) -> Self {
-        if dot(self.normal, toward) > 0.0 {
-            PlaneEq {
-                normal: scale(self.normal, -1.0),
-                d: -self.d,
-            }
-        } else {
-            self
-        }
-    }
 }
 
-/// Fit a plane to `points` (at least 1 point; `compute` guarantees >= 3).
+/// A successful plane fit: the refined plane (normal sign not yet chosen, see
+/// [`face_camera`]) and the centroid of its inliers.
+pub(crate) struct PlaneFit {
+    pub(crate) plane: Plane,
+    pub(crate) inlier_centroid: Point3,
+}
+
+/// Fit a plane to `points` (`compute` guarantees at least
+/// `p.min_plane_points >= 3` of them).
 ///
-/// `center` only decides the normal's sign (`normal·center < 0`).
-/// Fails with [`GeometryError::PlaneFitFailed`] when no RANSAC sample is
-/// non-degenerate or when the final inlier ratio is below
-/// `p.min_inlier_ratio`.
-pub(crate) fn fit_plane(
-    points: &[Point3],
-    center: Point3,
-    p: &Params,
-) -> Result<Plane, GeometryError> {
+/// RANSAC, then least-squares refinement on the RANSAC inliers, then scoring
+/// of the refined plane against all points. Returns the reason as a
+/// [`PlaneStatus`] when no plane can be reported: `Collinear` (no
+/// non-degenerate RANSAC sample, or nearly collinear refinement inliers),
+/// `NoInliers`, or `LowInlierRatio`.
+pub(crate) fn fit_plane(points: &[Point3], p: &Params) -> Result<PlaneFit, PlaneStatus> {
     let thr = p.ransac_distance_threshold_m;
     let hypothesis = ransac(points, p)?;
     let inliers: Vec<Point3> = inliers_of(hypothesis, points, thr).collect();
-    let plane = least_squares(&inliers)?.facing_camera(center);
-    score(plane, points, p)
+    let refined = least_squares(&inliers)?;
+    let plane = score(refined, points, p)?;
+    let final_inliers: Vec<Point3> = inliers_of(refined, points, thr).collect();
+    Ok(PlaneFit {
+        plane,
+        inlier_centroid: centroid(&final_inliers),
+    })
+}
+
+/// Flip `plane` if needed so that `normal·toward < 0`, i.e. the normal points
+/// from `toward` back to the camera origin.
+pub(crate) fn face_camera(plane: Plane, toward: Point3) -> Plane {
+    if dot(plane.normal, toward) > 0.0 {
+        Plane {
+            normal: scale(plane.normal, -1.0),
+            d: -plane.d,
+            ..plane
+        }
+    } else {
+        plane
+    }
 }
 
 /// Best 3-point hypothesis (most inliers) over `p.ransac_max_iterations`
 /// deterministic samples seeded by `p.ransac_seed`. Ties keep the earliest;
 /// a hypothesis needs at least one inlier to be kept.
-/// Fails when no sample is both non-degenerate and has an inlier.
-fn ransac(points: &[Point3], p: &Params) -> Result<PlaneEq, GeometryError> {
+/// `Collinear` when no sample is both non-degenerate and has an inlier.
+fn ransac(points: &[Point3], p: &Params) -> Result<PlaneEq, PlaneStatus> {
     let n = points.len();
     let thr = p.ransac_distance_threshold_m;
     let mut rng = SplitMix64::new(p.ransac_seed);
@@ -101,20 +112,14 @@ fn ransac(points: &[Point3], p: &Params) -> Result<PlaneEq, GeometryError> {
             best = Some((h, count));
         }
     }
-    best.map(|(h, _)| h).ok_or_else(|| {
-        GeometryError::PlaneFitFailed(format!(
-            "no non-degenerate 3-point sample with inliers in {} iterations over {n} points \
-             (points may be collinear)",
-            p.ransac_max_iterations
-        ))
-    })
+    best.map(|(h, _)| h).ok_or(PlaneStatus::Collinear)
 }
 
 /// Total least squares: the normal is the eigenvector of the smallest
 /// eigenvalue of the inliers' scatter matrix; the plane passes through their
-/// centroid. Fails when the inliers are (nearly) collinear, see
+/// centroid. `Collinear` when the inliers are (nearly) collinear, see
 /// [`MIN_INLIER_SPREAD_RATIO`].
-fn least_squares(pts: &[Point3]) -> Result<PlaneEq, GeometryError> {
+fn least_squares(pts: &[Point3]) -> Result<PlaneEq, PlaneStatus> {
     let c = centroid(pts);
     let mut m = Sym3::default();
     for &q in pts {
@@ -123,16 +128,10 @@ fn least_squares(pts: &[Point3]) -> Result<PlaneEq, GeometryError> {
     let e = eigen(&m);
     let [_, mid, max] = e.values;
     // Written as "not clearly spread" so 0 vs 0 (a single inlier) and NaN
-    // also fail.
+    // also count as collinear.
     let spread = mid > MIN_INLIER_SPREAD_RATIO * max;
     if !spread {
-        return Err(GeometryError::PlaneFitFailed(format!(
-            "the {} inlier points are nearly collinear: scatter eigenvalue ratio \
-             mid/max = {:e} <= {:e}, so no unique plane exists",
-            pts.len(),
-            mid / max,
-            MIN_INLIER_SPREAD_RATIO
-        )));
+        return Err(PlaneStatus::Collinear);
     }
     let normal = e.smallest_vector;
     Ok(PlaneEq {
@@ -141,10 +140,10 @@ fn least_squares(pts: &[Point3]) -> Result<PlaneEq, GeometryError> {
     })
 }
 
-/// Inlier ratio and inlier RMS of `plane` over all `points`; rejects the fit
-/// if there are no inliers at all (even with `min_inlier_ratio = 0`) or the
-/// ratio is below `p.min_inlier_ratio`.
-fn score(plane: PlaneEq, points: &[Point3], p: &Params) -> Result<Plane, GeometryError> {
+/// Inlier ratio and inlier RMS of `plane` over all `points`. `NoInliers` if
+/// there are no inliers at all (even with `min_inlier_ratio = 0`),
+/// `LowInlierRatio` if the ratio is below `p.min_inlier_ratio`.
+fn score(plane: PlaneEq, points: &[Point3], p: &Params) -> Result<Plane, PlaneStatus> {
     let n = points.len();
     let mut count = 0usize;
     let mut sum_sq = 0.0;
@@ -157,24 +156,20 @@ fn score(plane: PlaneEq, points: &[Point3], p: &Params) -> Result<Plane, Geometr
     }
 
     if count == 0 {
-        return Err(GeometryError::PlaneFitFailed(format!(
-            "refined plane has 0 inliers among {n} points within {} m",
-            p.ransac_distance_threshold_m
-        )));
+        return Err(PlaneStatus::NoInliers);
     }
     let inlier_ratio = count as f64 / n as f64;
     if inlier_ratio < p.min_inlier_ratio {
-        return Err(GeometryError::PlaneFitFailed(format!(
-            "inlier ratio {inlier_ratio:.4} ({count}/{n}) below min_inlier_ratio {}",
-            p.min_inlier_ratio
-        )));
+        return Err(PlaneStatus::LowInlierRatio {
+            ratio: inlier_ratio,
+            min: p.min_inlier_ratio,
+        });
     }
-    let rms_error_m = (sum_sq / count as f64).sqrt();
     Ok(Plane {
         normal: plane.normal,
         d: plane.d,
         inlier_ratio,
-        rms_error_m,
+        rmse_m: (sum_sq / count as f64).sqrt(),
     })
 }
 
