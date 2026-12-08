@@ -113,3 +113,32 @@ fn outliers_20_percent_rejected_by_ransac() {
     assert_close(g.plane.inlier_ratio, 0.8, 0.05, "inlier_ratio");
     assert_eq!(g.points.len(), W * H, "outliers are still valid points");
 }
+
+/// E (G1): with outliers present, center is the centroid of ALL valid points,
+/// outliers included — not the plane inliers' centroid.
+#[test]
+fn center_is_centroid_of_all_valid_points_including_outliers() {
+    let k = intrinsics();
+    let p = params();
+    let mut depth = flat_depth(W, H, 1.0);
+    let mask = full_mask(W, H);
+
+    let mut rng = Rng::new(0x5EED_00E0);
+    let mut idx: Vec<usize> = (0..W * H).collect();
+    rng.shuffle(&mut idx);
+    for &i in &idx[..W * H / 5] {
+        depth.data[i] = rng.range(1.5, 2.0) as f32; // all on the far side
+    }
+
+    let g = compute(&mask, &depth, &k, &p).expect("compute should succeed");
+
+    let all = expected_points(&mask, &depth, &k, &p);
+    let inliers: Vec<_> = all.iter().copied().filter(|q| q.z == 1.0).collect();
+    let c_all = centroid(&all);
+    let c_in = centroid(&inliers);
+    assert!(dist(c_all, c_in) > 0.05, "scene sanity: centroids must differ");
+
+    assert_point_close(g.center, c_all, 1e-9, "center = centroid of all valid points");
+    let n_in = (W * H - W * H / 5) as f64;
+    assert_close(g.plane.inlier_ratio, n_in / (W * H) as f64, 1e-12, "inlier_ratio");
+}
