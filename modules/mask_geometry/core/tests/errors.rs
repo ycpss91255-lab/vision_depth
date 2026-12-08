@@ -1,80 +1,81 @@
-//! FAILED paths: too few points, size mismatch, invalid params, poor plane fit.
+//! FAILED paths: no valid depth point, size mismatch, invalid params.
+//! A poor or impossible plane fit is not FAILED (see plane_status.rs).
 mod common;
 
 use common::*;
-use mask_geometry_core::{compute, Geometry, GeometryError, Params};
+use mask_geometry_core::{compute, GeometryError, Params};
 
 /// A named mutation of the baseline params (type aliases keep clippy's
 /// `type_complexity` quiet; no behaviour).
 type ParamsCase = (&'static str, Box<dyn Fn(&mut Params)>);
 type ParamsFnCase = (&'static str, fn(&mut Params));
 
-/// `Geometry` is not `Debug` in the contract, so no `unwrap_err`.
-fn expect_err(r: Result<Geometry, GeometryError>) -> GeometryError {
-    match r {
-        Ok(_) => panic!("expected Err, got Ok"),
-        Err(e) => e,
-    }
-}
-
-/// Test 8: two valid points with min_valid_points = 10.
+/// FAILED only when no valid depth point is left in the mask: an empty mask
+/// reports `NoValidDepth { masked_pixels: 0 }`.
 #[test]
-fn too_few_valid_points_reports_found_and_required() {
-    let k = intrinsics();
-    let p = params(); // min_valid_points = 10
-    let depth = flat_depth(W, H, 1.0);
-    let mut mask = empty_mask(W, H);
-    mask.data[5 * W + 5] = true;
-    mask.data[6 * W + 7] = true;
-
-    let err = expect_err(compute(&mask, &depth, &k, &p));
-    assert_eq!(
-        err,
-        GeometryError::TooFewValidPoints {
-            found: 2,
-            required: 10
-        }
-    );
-
-    let msg = err.to_string();
-    assert!(
-        msg.contains('2') && msg.contains("10"),
-        "message lacks numbers: {msg}"
-    );
-    let _: &dyn std::error::Error = &err;
-}
-
-/// Mask pixels whose depth is invalid do not count toward the minimum.
-#[test]
-fn invalid_depth_does_not_count_toward_min_valid_points() {
-    let k = intrinsics();
-    let p = params();
-    let mut depth = flat_depth(W, H, 0.0);
-    depth.data[0] = 1.0;
-    depth.data[1] = 1.0;
-    let mask = full_mask(W, H);
-
-    let err = expect_err(compute(&mask, &depth, &k, &p));
-    assert_eq!(
-        err,
-        GeometryError::TooFewValidPoints {
-            found: 2,
-            required: 10
-        }
-    );
-}
-
-/// Test 9: empty mask.
-#[test]
-fn empty_mask_reports_zero_found() {
+fn empty_mask_is_no_valid_depth_with_zero_masked_pixels() {
     let k = intrinsics();
     let p = params();
     let err = expect_err(compute(&empty_mask(W, H), &flat_depth(W, H, 1.0), &k, &p));
+    assert_eq!(err, GeometryError::NoValidDepth { masked_pixels: 0 });
+    assert!(err.to_string().contains('0'), "message lacks number: {err}");
+    let _: &dyn std::error::Error = &err;
+}
+
+/// Every masked pixel has invalid depth (0, NaN, ±inf, out of range):
+/// `NoValidDepth` carries the masked pixel count, and `Display` shows it.
+#[test]
+fn all_invalid_depth_is_no_valid_depth_with_masked_pixel_count() {
+    let k = intrinsics();
+    let p = params(); // depth range [0.1, 10]
+    let bad = [
+        0.0f32,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        0.05,
+        20.0,
+    ];
+    let mut i = 0;
+    let depth = depth_from_fn(W, H, |_, _| {
+        i += 1;
+        bad[i % bad.len()]
+    });
+    let mask = rect_mask(W, H, 10, 8, 50, 40); // 40 x 32 = 1280 pixels
+
+    let err = expect_err(compute(&mask, &depth, &k, &p));
     assert_eq!(
         err,
-        GeometryError::TooFewValidPoints {
-            found: 0,
-            required: p.min_valid_points
+        GeometryError::NoValidDepth {
+            masked_pixels: 1280
+        }
+    );
+    let msg = err.to_string();
+    assert!(msg.contains("1280"), "message lacks the count: {msg}");
+
+    // valid depth outside the mask does not help
+    let mut depth = flat_depth(W, H, 0.0);
+    depth.data[0] = 1.0; // pixel (0, 0) is outside the rect
+    let err = expect_err(compute(&mask, &depth, &k, &p));
+    assert_eq!(
+        err,
+        GeometryError::NoValidDepth {
+            masked_pixels: 1280
+        }
+    );
+}
+
+/// `NoValidDepth` wins over plane settings: fit disabled or not, no point -> FAILED.
+#[test]
+fn no_valid_depth_is_failed_even_with_plane_fit_disabled() {
+    let k = intrinsics();
+    let mut p = params();
+    p.plane_fit_enabled = false;
+    let err = expect_err(compute(&full_mask(W, H), &flat_depth(W, H, 0.0), &k, &p));
+    assert_eq!(
+        err,
+        GeometryError::NoValidDepth {
+            masked_pixels: W * H
         }
     );
 }
@@ -146,7 +147,11 @@ fn params_validate_rejects_invalid_values() {
         ("iterations == 0", Box::new(|p| p.ransac_max_iterations = 0)),
         ("inlier ratio < 0", Box::new(|p| p.min_inlier_ratio = -0.1)),
         ("inlier ratio > 1", Box::new(|p| p.min_inlier_ratio = 1.1)),
-        ("min_valid_points < 3", Box::new(|p| p.min_valid_points = 2)),
+        ("min_plane_points < 3", Box::new(|p| p.min_plane_points = 2)),
+        (
+            "min_plane_points == 0",
+            Box::new(|p| p.min_plane_points = 0),
+        ),
     ];
     for (name, mutate) in &cases {
         let mut p = params();
@@ -164,7 +169,7 @@ fn params_validate_accepts_boundary_values() {
     let mut p = params();
     p.min_depth_m = 0.0;
     p.min_inlier_ratio = 0.0;
-    p.min_valid_points = 3;
+    p.min_plane_points = 3;
     p.ransac_max_iterations = 1;
     assert_eq!(p.validate(), Ok(()));
     p.min_inlier_ratio = 1.0;
@@ -182,76 +187,6 @@ fn compute_rejects_invalid_params() {
         "expected InvalidParams, got {:?}",
         r.as_ref().err()
     );
-}
-
-/// Test 12: randomly scattered depth cannot satisfy min_inlier_ratio = 0.9.
-#[test]
-fn random_scatter_fails_plane_fit() {
-    let k = intrinsics();
-    let mut p = params();
-    p.min_inlier_ratio = 0.9;
-    let mut rng = Rng::new(0x5EED_0012);
-    let depth = depth_from_fn(W, H, |_, _| rng.range(0.5, 5.0) as f32);
-
-    let r = compute(&full_mask(W, H), &depth, &k, &p);
-    match r {
-        Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
-        other => panic!("expected PlaneFitFailed, got {:?}", other.err()),
-    }
-}
-
-// ---------- round 2 ----------
-
-/// C: a single-row mask on the z = 1 plane gives exactly collinear points.
-#[test]
-fn single_row_mask_on_fronto_plane_is_collinear_and_fails() {
-    let k = intrinsics();
-    let p = params();
-    let mask = rect_mask(W, H, 0, 20, W, 21);
-    match compute(&mask, &flat_depth(W, H, 1.0), &k, &p) {
-        Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
-        Err(e) => panic!("expected PlaneFitFailed, got {e:?}"),
-        Ok(g) => panic!(
-            "expected PlaneFitFailed, got Ok (normal {:?})",
-            g.plane.normal
-        ),
-    }
-}
-
-/// C: a single-row mask on a tilted plane: the points lie on one 3D line
-/// (plane ∩ the row's viewing plane); f32 depth rounding must not turn that
-/// line into an accepted plane.
-#[test]
-fn single_row_mask_on_tilted_plane_is_collinear_and_fails() {
-    let k = intrinsics();
-    let p = params();
-    let (n, d) = plane_through(p3(0.3, -0.2, -1.0), p3(0.0, 0.0, 1.2));
-    let mask = rect_mask(W, H, 0, 10, W, 11);
-    match compute(&mask, &plane_depth(&k, W, H, n, d), &k, &p) {
-        Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
-        Err(e) => panic!("expected PlaneFitFailed, got {e:?}"),
-        Ok(g) => panic!(
-            "expected PlaneFitFailed, got Ok (normal {:?})",
-            g.plane.normal
-        ),
-    }
-}
-
-/// C: same for a single column.
-#[test]
-fn single_column_mask_on_tilted_plane_is_collinear_and_fails() {
-    let k = intrinsics();
-    let p = params();
-    let (n, d) = plane_through(p3(0.3, -0.2, -1.0), p3(0.0, 0.0, 1.2));
-    let mask = rect_mask(W, H, 40, 0, 41, H);
-    match compute(&mask, &plane_depth(&k, W, H, n, d), &k, &p) {
-        Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
-        Err(e) => panic!("expected PlaneFitFailed, got {e:?}"),
-        Ok(g) => panic!(
-            "expected PlaneFitFailed, got Ok (normal {:?})",
-            g.plane.normal
-        ),
-    }
 }
 
 /// D: NaN in float params is rejected.
@@ -274,37 +209,4 @@ fn params_validate_rejects_nan() {
             p.validate()
         );
     }
-}
-
-/// F: with min_inlier_ratio = 0 a result with zero inliers must still be FAILED.
-/// A tiny threshold on noisy depth makes the refined plane miss every point
-/// (inlier set of the 3-point hypothesis is only its own samples).
-/// Invariant over several seeds/thresholds: Ok => inlier_ratio > 0;
-/// otherwise PlaneFitFailed.
-#[test]
-fn zero_inliers_is_failed_even_with_min_inlier_ratio_zero() {
-    let k = intrinsics();
-    let mut rng = Rng::new(0x5EED_00F0);
-    let depth = depth_from_fn(W, H, |_, _| (1.0 + 0.002 * rng.gaussian()) as f32);
-    let mask = full_mask(W, H);
-
-    let mut zero_inlier_ok = Vec::new();
-    for &thr in &[1e-12, 1e-13, 1e-14, 1e-15] {
-        for seed in 0..8u64 {
-            let mut p = params();
-            p.min_inlier_ratio = 0.0;
-            p.ransac_distance_threshold_m = thr;
-            p.ransac_seed = seed;
-            match compute(&mask, &depth, &k, &p) {
-                Ok(g) if g.plane.inlier_ratio > 0.0 => {}
-                Ok(_) => zero_inlier_ok.push((thr, seed)),
-                Err(GeometryError::PlaneFitFailed(_)) => {}
-                Err(e) => panic!("thr {thr}, seed {seed}: unexpected error {e:?}"),
-            }
-        }
-    }
-    assert!(
-        zero_inlier_ok.is_empty(),
-        "Ok with 0 inliers for (threshold, seed): {zero_inlier_ok:?}"
-    );
 }

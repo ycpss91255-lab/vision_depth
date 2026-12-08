@@ -2,18 +2,11 @@
 mod common;
 
 use common::*;
-use mask_geometry_core::{compute, Geometry, GeometryError, Intrinsics};
+use mask_geometry_core::{compute, GeometryError, Intrinsics};
 
 /// A named mutation of the baseline intrinsics (alias only for clippy's
 /// `type_complexity`).
 type IntrinsicsCase = (&'static str, fn(&mut Intrinsics));
-
-fn expect_err(r: Result<Geometry, GeometryError>) -> GeometryError {
-    match r {
-        Ok(_) => panic!("expected Err, got Ok"),
-        Err(e) => e,
-    }
-}
 
 // ---------- A: data length vs width*height ----------
 

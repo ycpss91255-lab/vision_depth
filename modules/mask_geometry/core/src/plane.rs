@@ -189,23 +189,27 @@ fn inliers_of(plane: PlaneEq, points: &[Point3], thr: f64) -> impl Iterator<Item
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{CentroidSource, PlaneStatus};
 
     fn params(min_inlier_ratio: f64) -> Params {
         Params {
             min_depth_m: 0.1,
             max_depth_m: 10.0,
-            min_valid_points: 3,
+            plane_fit_enabled: true,
+            min_plane_points: 3,
             ransac_distance_threshold_m: 0.01,
             ransac_max_iterations: 10,
             ransac_seed: 0,
             min_inlier_ratio,
+            centroid_source: CentroidSource::AllValid,
         }
     }
 
-    /// F: zero inliers is always FAILED, even when min_inlier_ratio = 0
-    /// (ratio 0 >= 0 must not slip through as a successful fit).
+    /// F: zero inliers never yields a plane, even when min_inlier_ratio = 0
+    /// (ratio 0 >= 0 must not slip through as a successful fit); the reason
+    /// is `PlaneStatus::NoInliers`.
     #[test]
-    fn score_with_zero_inliers_fails_even_with_min_inlier_ratio_zero() {
+    fn score_with_zero_inliers_is_no_inliers_even_with_min_inlier_ratio_zero() {
         // plane z = 1 (normal toward camera); every point is 1 m away from it
         let plane = PlaneEq {
             normal: Point3 {
@@ -238,8 +242,8 @@ mod tests {
             },
         ];
         match score(plane, &points, &params(0.0)) {
-            Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
-            other => panic!("expected PlaneFitFailed, got {other:?}"),
+            Err(PlaneStatus::NoInliers) => {}
+            other => panic!("expected Err(NoInliers), got {other:?}"),
         }
     }
 }
