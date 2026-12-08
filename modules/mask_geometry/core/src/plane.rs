@@ -1,20 +1,22 @@
 //! Robust plane fit: RANSAC over 3-point samples, then a total-least-squares
 //! refinement on the RANSAC inliers.
 
-use crate::linalg::{smallest_eigenvector, Sym3};
+use crate::linalg::{eigen, Sym3};
 use crate::rng::SplitMix64;
 use crate::vec3::{centroid, cross, dot, norm, scale, sub};
 use crate::{GeometryError, Params, Plane, Point3};
 
 /// A 3-point RANSAC sample is degenerate (duplicate or collinear points) when
-/// `|a×b| <= SAMPLE_COLLINEAR_SIN · |a|·|b|` for its two edge vectors `a`, `b`
-/// (i.e. the sine of the angle between them is at most this).
-pub(crate) const SAMPLE_COLLINEAR_SIN: f64 = 1e-9;
+/// the sine of the angle between its two edge vectors `a`, `b` is at most
+/// this: `|a×b| <= DEGENERATE_SAMPLE_MAX_SIN · |a|·|b|`. Scale-free, so it
+/// does not depend on the distance to the object. Not a parameter.
+const DEGENERATE_SAMPLE_MAX_SIN: f64 = 1e-9;
 
-/// The refined inliers are treated as (nearly) collinear when the middle
-/// eigenvalue of their scatter matrix is below this fraction of the largest
-/// one: their spread across the line is too small to define a plane.
-pub(crate) const INLIER_COLLINEAR_RATIO: f64 = 1e-9;
+/// The refinement inliers must spread across their main line: the middle
+/// eigenvalue of their scatter matrix must exceed this fraction of the
+/// largest (`λ_mid > MIN_INLIER_SPREAD_RATIO · λ_max`); otherwise they are
+/// (nearly) collinear and define no unique plane. Scale-free. Not a parameter.
+const MIN_INLIER_SPREAD_RATIO: f64 = 1e-9;
 
 /// Plane `normal·p + d = 0` with a unit `normal`, without fit statistics.
 #[derive(Debug, Clone, Copy)]
@@ -29,7 +31,7 @@ impl PlaneEq {
         let (e1, e2) = (sub(b, a), sub(c, a));
         let n = cross(e1, e2);
         let len = norm(n);
-        if !(len > SAMPLE_COLLINEAR_SIN * norm(e1) * norm(e2)) {
+        if !(len > DEGENERATE_SAMPLE_MAX_SIN * norm(e1) * norm(e2)) {
             return None;
         }
         let normal = scale(n, 1.0 / len);
@@ -109,24 +111,26 @@ fn ransac(points: &[Point3], p: &Params) -> Result<PlaneEq, GeometryError> {
 /// Total least squares: the normal is the eigenvector of the smallest
 /// eigenvalue of the inliers' scatter matrix; the plane passes through their
 /// centroid. Fails when the inliers are (nearly) collinear, see
-/// [`INLIER_COLLINEAR_RATIO`].
+/// [`MIN_INLIER_SPREAD_RATIO`].
 fn least_squares(pts: &[Point3]) -> Result<PlaneEq, GeometryError> {
     let c = centroid(pts);
     let mut m = Sym3::default();
     for &q in pts {
         m.add_outer(sub(q, c));
     }
-    let (normal, [_, mid, max]) = smallest_eigenvector(&m);
+    let e = eigen(&m);
+    let [_, mid, max] = e.values;
     // `!(>)` also rejects 0/0 (a single inlier) and NaN.
-    if !(mid > INLIER_COLLINEAR_RATIO * max) {
+    if !(mid > MIN_INLIER_SPREAD_RATIO * max) {
         return Err(GeometryError::PlaneFitFailed(format!(
             "the {} inlier points are nearly collinear: scatter eigenvalue ratio \
              mid/max = {:e} < {:e}, so no unique plane exists",
             pts.len(),
             mid / max,
-            INLIER_COLLINEAR_RATIO
+            MIN_INLIER_SPREAD_RATIO
         )));
     }
+    let normal = e.smallest_vector;
     Ok(PlaneEq {
         normal,
         d: -dot(normal, c),

@@ -6,6 +6,7 @@
 //! `Display` text is the human-readable FAILED reason.
 
 mod cloud;
+mod input;
 mod linalg;
 mod plane;
 mod rng;
@@ -14,6 +15,7 @@ mod vec3;
 use std::fmt;
 
 use cloud::backproject;
+use input::check_inputs;
 use plane::fit_plane;
 use vec3::centroid;
 
@@ -195,43 +197,6 @@ impl Params {
     }
 }
 
-/// Reject intrinsics that would make back-projection non-finite.
-fn validate_intrinsics(k: &Intrinsics) -> Result<(), GeometryError> {
-    for (name, f) in [("fx", k.fx), ("fy", k.fy)] {
-        if !(f.is_finite() && f > 0.0) {
-            return Err(GeometryError::InvalidIntrinsics(format!(
-                "{name} {f} must be finite and > 0"
-            )));
-        }
-    }
-    for (name, c) in [("cx", k.cx), ("cy", k.cy)] {
-        if !c.is_finite() {
-            return Err(GeometryError::InvalidIntrinsics(format!(
-                "{name} {c} must be finite"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// `data.len()` must equal `width * height` (checked before any indexing).
-fn check_len(
-    which: &'static str,
-    width: usize,
-    height: usize,
-    actual: usize,
-) -> Result<(), GeometryError> {
-    // checked_mul: an overflowing width*height can never match a real Vec.
-    match width.checked_mul(height) {
-        Some(expected) if expected == actual => Ok(()),
-        expected => Err(GeometryError::DataLengthMismatch {
-            which,
-            expected: expected.unwrap_or(usize::MAX),
-            actual,
-        }),
-    }
-}
-
 /// Compute the geometry of one masked object.
 ///
 /// Steps:
@@ -259,15 +224,7 @@ pub fn compute(
     p: &Params,
 ) -> Result<Geometry, GeometryError> {
     p.validate()?;
-    validate_intrinsics(k)?;
-    if (mask.width, mask.height) != (depth.width, depth.height) {
-        return Err(GeometryError::SizeMismatch {
-            mask: (mask.width, mask.height),
-            depth: (depth.width, depth.height),
-        });
-    }
-    check_len("mask", mask.width, mask.height, mask.data.len())?;
-    check_len("depth", depth.width, depth.height, depth.data.len())?;
+    check_inputs(mask, depth, k)?;
 
     let points = backproject(mask, depth, k, p);
     if points.len() < p.min_valid_points {

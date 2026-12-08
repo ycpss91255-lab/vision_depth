@@ -24,9 +24,18 @@ impl Sym3 {
 /// Maximum number of Jacobi sweeps; a 3x3 matrix converges in far fewer.
 const MAX_SWEEPS: usize = 50;
 
-/// Unit eigenvector of the smallest eigenvalue of `m`, plus all three
-/// eigenvalues in ascending order.
-pub(crate) fn smallest_eigenvector(m: &Sym3) -> (Point3, [f64; 3]) {
+/// Result of [`eigen`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SymEigen {
+    /// All three eigenvalues, ascending.
+    pub(crate) values: [f64; 3],
+    /// Unit eigenvector of `values[0]` (the smallest).
+    pub(crate) smallest_vector: Point3,
+}
+
+/// Eigenvalues of the symmetric matrix `m` and the unit eigenvector of the
+/// smallest one.
+pub(crate) fn eigen(m: &Sym3) -> SymEigen {
     let mut a = m.a;
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _sweep in 0..MAX_SWEEPS {
@@ -80,12 +89,12 @@ pub(crate) fn smallest_eigenvector(m: &Sym3) -> (Point3, [f64; 3]) {
     let len = norm(n);
     let mut values = [a[0][0], a[1][1], a[2][2]];
     values.sort_by(f64::total_cmp);
-    (
-        Point3 {
+    SymEigen {
+        values,
+        smallest_vector: Point3 {
             x: n.x / len,
             y: n.y / len,
             z: n.z / len,
         },
-        values,
-    )
+    }
 }
