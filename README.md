@@ -23,3 +23,33 @@ vision 系統的**深度模組集合**。輸入是 mask 加上深度影像，輸
 | 模組 | 用途 | 狀態 |
 |---|---|---|
 | [`modules/mask_geometry`](modules/mask_geometry/README.md) | mask ＋深度＋內參 → 點雲、中心點、擬合平面（#1） | 純 Rust 核心與 ROS 2 node（`mask_geometry_ros`：參數檔＋schema、launch、`module.toml`、就緒檢查）已完成並有測試（`just test`）；排程器整合（`StepCommand`／`StepStatus`／接線公告）等 pipeline_scheduler#2 |
+
+## 測試與 CI
+
+所有建置與測試都在 Docker 內跑。在 repo 根目錄：
+
+```sh
+just test   # tests/ci/ci_workflow_test.py（CI 設定的靜態檢查），再跑每個模組的 just test
+just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數預設值）
+```
+
+CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式（`.github/workflows/main.yaml`）：
+
+| job | 做什麼 |
+|---|---|
+| `merge-group-trust` | 告訴 build-worker merge queue 的 group 可信（只有 maintainer 能把 PR 放進 queue），讓 merge queue 上也會建置 |
+| `build`（matrix，每個模組一份） | 呼叫 base 的 `build-worker.yaml`（版本與 `.base/.version` 相同）：`context_path: modules/<模組>`、`image_name: <模組>`，在 amd64、arm64 上建置模組 Dockerfile 的 `devel-test` 與 `devel` stage（有 `runtime`／`runtime-test` 時也建置）；不推送映像 |
+| `gate` | **唯一的必要 check**，名稱就是 `gate`：不是 matrix、也不是 reusable workflow 呼叫（否則 check 名會變成 `gate (...)`／`gate / ...`）。`if: always()`，所以建置失敗、被取消或被跳過時 `gate` 會回報失敗，不會因為被跳過而被當成通過。它先確認 `needs` 的每個 job 都是 `success`，再跑根目錄的 `just test` 和 `just lint` |
+
+### build_contexts `base=.base`
+
+worker 以模組目錄當 build context，repo 根目錄的 `.base/` 不在 context 裡。`main.yaml` 用 `build_contexts: base=.base`（路徑相對 repo 根目錄）把 `.base/` 傳成具名 context `base`，模組 Dockerfile 要用 base 的檔案時寫 `COPY --from=base ...`。模組的 `justfile` 本機建置時也帶同樣的 `--build-context base=...`，所以本機和 CI 的建置方式一致。`TEST_TOOLS_IMAGE`（bats 等工具的映像）由 `.base/script/ci/testtools_image.sh` 依 `.base/.version` 算出，本機與 worker 一樣。
+
+`.base/` 是 base 的 subtree（vendored），不要直接改；升級時整份重新匯入。模組的 `justfile` 以目錄路徑呼叫 base 腳本，不從模組目錄呼叫依賴 `git rev-parse --show-toplevel` 的 base 指令（在這裡會指到 repo 根目錄）。
+
+### 新增模組
+
+1. 建立 `modules/<name>/`，帶完整的 node 和 `Dockerfile`：stage `devel`、`devel-test`（`FROM devel`）、`ARG TEST_TOOLS_IMAGE` 加 `FROM ${TEST_TOOLS_IMAGE}`，以 `ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base` 為基底；`runtime`／`runtime-test` 要嘛都有、要嘛都沒有。`COPY` 的來源（不含 `--from`）必須在模組目錄內。
+2. 在 `.github/workflows/main.yaml` 的 `build.strategy.matrix.module` 加上 `<name>`。`tests/ci/ci_workflow_test.py` 會比對這份清單和 `modules/*/Dockerfile`，漏加或多加都會失敗。
+3. 在根目錄 `justfile` 的 `test` 與 `lint` 各加一行呼叫 `modules/<name>/justfile`。**這一步目前沒有測試檢查**，漏了的話 `gate` 照樣會綠，但新模組的測試不會跑。
+

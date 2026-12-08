@@ -1,0 +1,97 @@
+name: Main CI/CD
+
+# ros_node-rs template CI for a repo of several modules: base's build-worker
+# builds each module image (modules/<m>/Dockerfile: devel-test, then devel)
+# on amd64 and arm64; the required check `gate` then runs the repo-level
+# `just test` and `just lint` (all real work in Docker).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  merge-group-trust:
+    # The single source of build-worker's merge_group_same_repo. A
+    # merge_group payload names no head repository, so the worker's fork
+    # guard skips the build on a merge-queue run unless the caller passes
+    # 'true' (base#1587; the input defaults to 'false'). Only a maintainer
+    # can put a pull request into the merge queue, so a queued group is
+    # trusted. When base#2592 ships merge_group_trust.sh under .base/dist/,
+    # replace this job's body with that check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      same_repo: 'true'
+    steps:
+      - name: Merge-queue groups are trusted (maintainer-only queue)
+        run: echo "same_repo=true (see ycpss91255-lab/base#2592)"
+
+  build:
+    needs: merge-group-trust
+    strategy:
+      fail-fast: false
+      matrix:
+        # One entry per modules/<m>/Dockerfile (tests/ci/ci_workflow_test.py
+        # checks the list against the directory).
+        module: [mask_geometry]
+    # The build worker checks out and builds; it pushes no image, so the
+    # call stays read-only.
+    permissions:
+      contents: read
+    uses: ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
+    with:
+      image_name: ${{ matrix.module }}
+      context_path: modules/${{ matrix.module }}
+      # The repo's base subtree as the named context `base` (paths are
+      # relative to the repo root): a module Dockerfile reads base files
+      # with COPY --from=base, since .base is outside its context.
+      build_contexts: |
+        base=.base
+      merge_group_same_repo: ${{ needs.merge-group-trust.outputs.same_repo }}
+      # amd64 + arm64; base maps each to a native GitHub-hosted runner.
+      platforms: linux/amd64,linux/arm64
+
+  # The required status check. Not a matrix and not a reusable-workflow
+  # call, so its check name is exactly `gate`; `if: always()` makes it
+  # report (and fail) when a build is skipped, cancelled or failed.
+  gate:
+    name: gate
+    if: always()
+    needs: [merge-group-trust, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "needs results: ${RESULTS}"
+          for r in ${RESULTS}; do
+            if [ "${r}" != "success" ]; then
+              echo "::error::a needed job finished with '${r}', not success"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v7
+
+      - name: Resolve the pinned just version
+        id: just-pin
+        run: echo "version=$(./.base/dist/script/base/just-version.sh)" >> "${GITHUB_OUTPUT}"
+
+      - name: Install just (base's pinned, checksum-verified installer)
+        env:
+          JUST_VERSION: ${{ steps.just-pin.outputs.version }}
+        run: ./.base/script/ci/install-just.sh "${JUST_VERSION}"
+
+      - name: just test
+        run: just test
+
+      - name: just lint
+        run: just lint
