@@ -102,15 +102,25 @@ pub enum GeometryError {
         mask: (usize, usize),
         depth: (usize, usize),
     },
+    /// `data.len()` of the mask or the depth image is not `width * height`.
+    /// `which` is `"mask"` or `"depth"`.
+    DataLengthMismatch {
+        which: &'static str,
+        expected: usize,
+        actual: usize,
+    },
     /// A [`Params`] field is out of range; the message names it.
     InvalidParams(String),
+    /// `fx`/`fy` not finite and positive, or `cx`/`cy` not finite; the
+    /// message names the field and value.
+    InvalidIntrinsics(String),
     /// Fewer valid depth points in the mask than `min_valid_points`.
     TooFewValidPoints {
         found: usize,
         required: usize,
     },
-    /// RANSAC found no usable sample, or the inlier ratio is below
-    /// `min_inlier_ratio`.
+    /// RANSAC found no usable sample, the inliers are (nearly) collinear,
+    /// there are no inliers, or the inlier ratio is below `min_inlier_ratio`.
     PlaneFitFailed(String),
 }
 
@@ -122,7 +132,16 @@ impl fmt::Display for GeometryError {
                 "mask size {}x{} does not match depth size {}x{}",
                 mask.0, mask.1, depth.0, depth.1
             ),
+            GeometryError::DataLengthMismatch {
+                which,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "{which} data length {actual} does not match width*height {expected}"
+            ),
             GeometryError::InvalidParams(msg) => write!(f, "invalid parameters: {msg}"),
+            GeometryError::InvalidIntrinsics(msg) => write!(f, "invalid intrinsics: {msg}"),
             GeometryError::TooFewValidPoints { found, required } => write!(
                 f,
                 "too few valid depth points in mask: found {found}, required {required}"
@@ -176,19 +195,60 @@ impl Params {
     }
 }
 
+/// Reject intrinsics that would make back-projection non-finite.
+fn validate_intrinsics(k: &Intrinsics) -> Result<(), GeometryError> {
+    for (name, f) in [("fx", k.fx), ("fy", k.fy)] {
+        if !(f.is_finite() && f > 0.0) {
+            return Err(GeometryError::InvalidIntrinsics(format!(
+                "{name} {f} must be finite and > 0"
+            )));
+        }
+    }
+    for (name, c) in [("cx", k.cx), ("cy", k.cy)] {
+        if !c.is_finite() {
+            return Err(GeometryError::InvalidIntrinsics(format!(
+                "{name} {c} must be finite"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `data.len()` must equal `width * height` (checked before any indexing).
+fn check_len(
+    which: &'static str,
+    width: usize,
+    height: usize,
+    actual: usize,
+) -> Result<(), GeometryError> {
+    // checked_mul: an overflowing width*height can never match a real Vec.
+    match width.checked_mul(height) {
+        Some(expected) if expected == actual => Ok(()),
+        expected => Err(GeometryError::DataLengthMismatch {
+            which,
+            expected: expected.unwrap_or(usize::MAX),
+            actual,
+        }),
+    }
+}
+
 /// Compute the geometry of one masked object.
 ///
 /// Steps:
 /// 1. validate `p` ([`GeometryError::InvalidParams`]);
-/// 2. check that mask and depth have the same `(width, height)`
-///    ([`GeometryError::SizeMismatch`]);
-/// 3. back-project the masked pixels with valid depth (finite, non-zero, in
+/// 2. validate `k` ([`GeometryError::InvalidIntrinsics`]);
+/// 3. check that mask and depth have the same `(width, height)`
+///    ([`GeometryError::SizeMismatch`]) and that each `data.len()` is
+///    `width * height` ([`GeometryError::DataLengthMismatch`]); nothing is
+///    indexed before this, so malformed input never panics;
+/// 4. back-project the masked pixels with valid depth (finite, non-zero, in
 ///    `[min_depth_m, max_depth_m]`) into camera-frame points;
-/// 4. require at least `min_valid_points` of them
+/// 5. require at least `min_valid_points` of them
 ///    ([`GeometryError::TooFewValidPoints`]);
-/// 5. `center` = centroid of all valid points;
-/// 6. fit a plane with RANSAC + least-squares refinement, normal facing the
-///    camera ([`GeometryError::PlaneFitFailed`] when the inlier ratio is below
+/// 6. `center` = centroid of all valid points;
+/// 7. fit a plane with RANSAC + least-squares refinement, normal facing the
+///    camera ([`GeometryError::PlaneFitFailed`] when the points are (nearly)
+///    collinear, there are no inliers, or the inlier ratio is below
 ///    `min_inlier_ratio`).
 ///
 /// Deterministic: the same inputs and `ransac_seed` give bit-identical output.
@@ -199,12 +259,15 @@ pub fn compute(
     p: &Params,
 ) -> Result<Geometry, GeometryError> {
     p.validate()?;
+    validate_intrinsics(k)?;
     if (mask.width, mask.height) != (depth.width, depth.height) {
         return Err(GeometryError::SizeMismatch {
             mask: (mask.width, mask.height),
             depth: (depth.width, depth.height),
         });
     }
+    check_len("mask", mask.width, mask.height, mask.data.len())?;
+    check_len("depth", depth.width, depth.height, depth.data.len())?;
 
     let points = backproject(mask, depth, k, p);
     if points.len() < p.min_valid_points {

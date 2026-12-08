@@ -8,7 +8,8 @@ use crate::{DepthImage, Intrinsics, Mask, Params, Point3};
 /// no `+0.5` offset): `x = (u - cx)·z / fx`, `y = (v - cy)·z / fy`.
 /// Points are returned in row-major pixel order.
 ///
-/// `mask` and `depth` must already have the same `(width, height)`.
+/// `mask` and `depth` must already have the same `(width, height)` and
+/// `data.len() == width * height` (checked by `compute`).
 pub(crate) fn backproject(
     mask: &Mask,
     depth: &DepthImage,

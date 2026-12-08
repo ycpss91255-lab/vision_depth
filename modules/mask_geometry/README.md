@@ -64,12 +64,19 @@ y = (v - cy) · z / fy
 
 | 錯誤 | 何時發生 | 訊息範例 |
 |---|---|---|
-| `InvalidParams(String)` | 參數不符〈參數〉的限制 | `invalid parameters: min_valid_points 2 must be >= 3` |
+| `InvalidParams(String)` | 參數不符〈參數〉的限制（含 NaN） | `invalid parameters: min_valid_points 2 must be >= 3` |
+| `InvalidIntrinsics(String)` | `fx`／`fy` 不是有限正數，或 `cx`／`cy` 不是有限值（主點在影像外但有限是允許的） | `invalid intrinsics: fx 0 must be finite and > 0` |
 | `SizeMismatch { mask, depth }` | mask 與深度的 `(width, height)` 不同 | `mask size 64x48 does not match depth size 32x24` |
+| `DataLengthMismatch { which, expected, actual }` | mask 或深度的 `data.len()` 不等於 `width * height`（`which` 為 `"mask"` 或 `"depth"`）；在任何索引前檢查，不會 panic | `depth data length 100 does not match width*height 3072` |
 | `TooFewValidPoints { found, required }` | mask 內有效深度點少於 `min_valid_points`（含空 mask） | `too few valid depth points in mask: found 2, required 10` |
-| `PlaneFitFailed(String)` | RANSAC 找不到非退化的 3 點樣本；或最終 inlier 比例低於 `min_inlier_ratio` | `plane fit failed: inlier ratio 0.1234 (379/3072) below min_inlier_ratio 0.9` |
+| `PlaneFitFailed(String)` | 以下任一：RANSAC 找不到「非退化且有 inlier」的 3 點樣本（例如點完全共線）；精修用的 inlier 近似共線（散佈矩陣特徵值 λ_mid／λ_max < `1e-9`，例如單列或單欄 mask）；精修後平面的 inlier 數為 0（即使 `min_inlier_ratio = 0` 也算失敗）；最終 inlier 比例低於 `min_inlier_ratio` | `plane fit failed: inlier ratio 0.1234 (379/3072) below min_inlier_ratio 0.9` |
 
-檢查順序：參數 → 尺寸 → 有效點數 → 平面擬合。
+檢查順序：參數 → 內參 → 尺寸 → 資料長度 → 有效點數 → 平面擬合。
+
+共線判斷的兩個門檻是程式內具名常數（`core/src/plane.rs`，不是參數）：
+
+- `SAMPLE_COLLINEAR_SIN = 1e-9`：RANSAC 3 點樣本的兩條邊 `a`、`b` 若 `|a×b| <= 1e-9·|a|·|b|`，視為退化，跳過這次取樣。
+- `INLIER_COLLINEAR_RATIO = 1e-9`：精修時 inlier 散佈矩陣的 λ_mid／λ_max 低於此值 → `PlaneFitFailed`（點近似共線，平面不唯一）。
 
 ## 測試
 
