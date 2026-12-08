@@ -1,0 +1,8 @@
+[package]
+name = "mask_geometry_core"
+version = "0.1.0"
+edition = "2021"
+description = "Pure-Rust core of mask_geometry: mask + depth + intrinsics -> point cloud, center, plane (no ROS, D9)"
+license = "Apache-2.0"
+
+[dependencies]
