@@ -45,7 +45,8 @@ bad() {
   local k
   for k in min_depth_m max_depth_m plane_fit_enabled min_plane_points \
     ransac_distance_threshold_m ransac_max_iterations ransac_seed \
-    min_inlier_ratio centroid_source pairing.max_pending; do
+    min_inlier_ratio centroid_source scheduler.step scheduler.node \
+    scheduler.wiring.enabled scheduler.input_buffer; do
     bad "${k}"
     grep -qE "${k%%.*}|${k##*.}" <<<"${output}" || { echo "missing ${k} not named"; false; }
   done
@@ -82,9 +83,29 @@ bad() {
   bad ransac_seed -1
   bad min_inlier_ratio 1.5
   bad min_inlier_ratio -0.1
-  bad pairing.max_pending 0
-  bad pairing.max_pending 2.5
-  bad pairing.max_pending '"8"'
+}
+
+@test "schema: scheduler.* (pipeline_scheduler v0.1.1 contract §4, §5.1)" {
+  bad scheduler.step '""'
+  bad scheduler.step 3
+  bad scheduler.node '"pipeline_scheduler"'     # not absolute
+  bad scheduler.node '"/vision/"'               # ends with /
+  bad scheduler.node '"/"'
+  bad scheduler.wiring.enabled '"true"'
+  bad scheduler.wiring.enabled 1
+  bad scheduler.input_buffer 0
+  bad scheduler.input_buffer 2.5
+  bad scheduler.input_buffer '"8"'
+  bad scheduler.extra 1
+  local out="${BATS_TEST_TMPDIR}/ok.param.yaml"
+  param_edit "${CONFIG}" "${out}" scheduler.node '"/vision/pipeline_scheduler"'
+  run "${PS}" "${out}" "${SCHEMA}"
+  echo "nested scheduler.node: exit=${status} ${output}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "schema: the old pairing.max_pending is gone (scheduler.input_buffer replaces it)" {
+  bad pairing.max_pending 8
 }
 
 @test "schema: unknown keys are rejected (top level and inside ros__parameters)" {

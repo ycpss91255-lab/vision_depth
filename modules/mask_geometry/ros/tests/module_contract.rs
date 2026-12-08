@@ -3,7 +3,7 @@
 //! the node (doc/node-spec.md: "port 與 module.toml 一致").
 //!
 //! module.toml is parsed with the scheduler's own parser
-//! (`pipeline_scheduler_contract::ModuleSpec`, pinned commit).
+//! (`pipeline_scheduler_contract::ModuleSpec`, tag v0.1.1).
 //!
 //! Expected ports:
 //!   input  frame         vision_interfaces/msg/Frame
@@ -173,11 +173,63 @@ fn param_file_core_parameters_are_complete_and_valid() {
     assert_eq!(params.centroid_source, CentroidSource::AllValid);
 }
 
+/// Scheduler integration parameters (pipeline_scheduler v0.1.1
+/// doc/contract.md §4 rule 8-9, §5.1): all four have a value in the repo
+/// param file (no default in code); the deployment param file overrides
+/// scheduler.step / scheduler.node.
 #[test]
-fn param_file_pairing_max_pending_is_8() {
-    // dep-lead 2026-12-09: integer >= 1, repo default 8.
+fn param_file_scheduler_parameters() {
     let p = ros_parameters();
-    let v = &p["pairing"]["max_pending"];
-    assert!(v.is_i64(), "pairing.max_pending is not an integer: {v:?}");
-    assert_eq!(v.as_i64(), Some(8));
+    let s = &p["scheduler"];
+    let step = s["step"].as_str().expect("scheduler.step is a string");
+    assert!(!step.is_empty(), "scheduler.step is empty");
+    let node = s["node"].as_str().expect("scheduler.node is a string");
+    assert!(
+        node.starts_with('/') && !node.ends_with('/') && node.len() > 1,
+        "scheduler.node {node:?} is not an absolute node name"
+    );
+    assert!(
+        s["wiring"]["enabled"].is_bool(),
+        "scheduler.wiring.enabled is not a bool: {:?}",
+        s["wiring"]["enabled"]
+    );
+    let buffer = &s["input_buffer"];
+    assert!(
+        buffer.is_i64(),
+        "scheduler.input_buffer is not an integer: {buffer:?}"
+    );
+    assert!(
+        buffer.as_i64().unwrap() >= 1,
+        "scheduler.input_buffer {buffer:?} < 1"
+    );
+    assert_eq!(
+        keys(s, "scheduler"),
+        ["input_buffer", "node", "step", "wiring"]
+            .iter()
+            .map(|k| k.to_string())
+            .collect::<BTreeSet<_>>()
+    );
+}
+
+/// Repo defaults (dep-lead 2026-12-09); deployments override step / node.
+#[test]
+fn param_file_scheduler_defaults() {
+    let s = &ros_parameters()["scheduler"];
+    assert_eq!(s["step"].as_str(), Some("mask_geometry"));
+    assert_eq!(s["node"].as_str(), Some("/pipeline_scheduler"));
+    assert_eq!(s["wiring"]["enabled"].as_bool(), Some(true));
+    assert_eq!(s["input_buffer"].as_i64(), Some(8));
+}
+
+/// The package pairs frame and segmentation by request_id
+/// (StepNode::paired_input, contract §5.3) with scheduler.input_buffer;
+/// the node's own pairing parameter is gone.
+#[test]
+fn param_file_has_no_own_pairing_parameter() {
+    let p = ros_parameters();
+    assert!(
+        p.get("pairing").is_none(),
+        "pairing.* is replaced by scheduler.input_buffer: {:?}",
+        p.get("pairing")
+    );
 }

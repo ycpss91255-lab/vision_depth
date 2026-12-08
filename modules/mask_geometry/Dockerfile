@@ -46,6 +46,22 @@ RUN mkdir -p /opt/vision_interfaces/src && \
     rm -rf build log && \
     echo "${VISION_INTERFACES_REF}" > /opt/vision_interfaces/REF
 
+# Scheduler messages (StepCommand / StepStatus / Wiring) for
+# pipeline_scheduler_step, pinned by tag; built like vision_interfaces until
+# ros_node-rs#9 (interfaces.repos) lands. Source
+# /opt/pipeline_scheduler_msgs/install/setup.bash after ROS (script/in_env.sh).
+ARG PIPELINE_SCHEDULER_REF="v0.1.1"
+RUN mkdir -p /opt/pipeline_scheduler_msgs/src && \
+    git clone --depth 1 --branch "${PIPELINE_SCHEDULER_REF}" \
+        https://github.com/ycpss91255-lab/pipeline_scheduler.git /tmp/pipeline_scheduler && \
+    mv /tmp/pipeline_scheduler/pipeline_scheduler_msgs /opt/pipeline_scheduler_msgs/src/ && \
+    rm -rf /tmp/pipeline_scheduler && \
+    cd /opt/pipeline_scheduler_msgs && \
+    set +u && source /opt/ros/humble/setup.bash && set -u && \
+    colcon build --base-paths src --event-handlers console_direct+ && \
+    rm -rf build log && \
+    echo "${PIPELINE_SCHEDULER_REF}" > /opt/pipeline_scheduler_msgs/REF
+
 # ---- devel ---------------------------------------------------------------------
 FROM devel-base AS devel
 WORKDIR /work

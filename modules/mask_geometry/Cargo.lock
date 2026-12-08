@@ -531,7 +531,7 @@ checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
 [[package]]
 name = "pipeline_scheduler_contract"
 version = "0.1.0"
-source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?rev=a42de2e8fcba8c7807251ca949d291bbc75a1248#a42de2e8fcba8c7807251ca949d291bbc75a1248"
+source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?tag=v0.1.1#bf204e5fc8f4dee7812587b9a2069679ab2cc7f4"
 dependencies = [
  "serde",
  "thiserror",

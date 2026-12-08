@@ -11,6 +11,9 @@
 #       sub /t/mask_geometry/input/frame          vision_interfaces/msg/Frame
 #       sub /t/mask_geometry/input/segmentation   vision_interfaces/msg/SegmentationResult
 #       pub /t/mask_geometry/output/geometry      vision_interfaces/msg/ObjectGeometryArray
+#   - plus the scheduler endpoints (pipeline_scheduler v0.1.1 contract
+#     §1.5, §4 rule 9): sub <scheduler.node>/step_command and /wiring,
+#     pub <scheduler.node>/step_status.
 #   - -p topics.input.frame:=/a renames that input.
 #   - A missing mandatory parameter: the node exits non-zero naming it, and
 #     deletes a stale ready file first.
@@ -128,13 +131,32 @@ wait_ready() {
   [ "$(xargs <"${READY_FILE}")" = "${pid} ${start}" ]
 }
 
-@test "repo param file: inputs frame + segmentation, output geometry, with their types" {
+@test "repo param file: data ports plus the scheduler endpoints of scheduler.node" {
+  local sched
+  sched="$(python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["/**"]["ros__parameters"]["scheduler"]["node"])' "$(repo_params)")"
   start_run --params-file "$(repo_params)"
-  wait_for_endpoints 2 1
-  echo "subs: ${SUBS}"; echo "pubs: ${PUBS}"
-  [ "${SUBS}" = "/t/mask_geometry/input/frame: vision_interfaces/msg/Frame
-/t/mask_geometry/input/segmentation: vision_interfaces/msg/SegmentationResult" ]
-  [ "${PUBS}" = "/t/mask_geometry/output/geometry: vision_interfaces/msg/ObjectGeometryArray" ]
+  wait_for_endpoints 4 2
+  echo "scheduler.node=${sched}"; echo "subs: ${SUBS}"; echo "pubs: ${PUBS}"
+  [ "${SUBS}" = "$(printf '%s\n' \
+    "${sched}/step_command: pipeline_scheduler_msgs/msg/StepCommand" \
+    "${sched}/wiring: pipeline_scheduler_msgs/msg/Wiring" \
+    "/t/mask_geometry/input/frame: vision_interfaces/msg/Frame" \
+    "/t/mask_geometry/input/segmentation: vision_interfaces/msg/SegmentationResult" | sort)" ]
+  [ "${PUBS}" = "$(printf '%s\n' \
+    "${sched}/step_status: pipeline_scheduler_msgs/msg/StepStatus" \
+    "/t/mask_geometry/output/geometry: vision_interfaces/msg/ObjectGeometryArray" | sort)" ]
+}
+
+@test "missing parameter scheduler.step: non-zero exit naming it" {
+  require_build
+  local params="${BATS_TEST_TMPDIR}/no_step.param.yaml"
+  param_edit "$(repo_params)" "${params}" scheduler.step
+  start_run --params-file "${params}"
+  local rc=0
+  wait "${NODE_PID}" || rc=$?
+  dump_node_log
+  [ "${rc}" -ne 0 ] && [ "${rc}" -ne 124 ]
+  grep -qF scheduler.step "${NODE_LOG}"
 }
 
 @test "-p topics.input.frame:=/a renames the frame input" {

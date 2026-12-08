@@ -15,8 +15,8 @@ rclrs.workspace = true
 ros-env.workspace = true
 
 [dev-dependencies]
-# module.toml is checked with the scheduler's own parser (pinned commit).
-pipeline_scheduler_contract = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", rev = "a42de2e8fcba8c7807251ca949d291bbc75a1248" }
+# module.toml is checked with the scheduler's own parser (tag v0.1.1).
+pipeline_scheduler_contract = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.1.1" }
 # Reads config/mask_geometry.param.yaml in the tests.
 serde_yaml = "0.9"
 
