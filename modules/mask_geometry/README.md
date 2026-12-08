@@ -110,8 +110,8 @@ just lint   # clippy + rustfmt
 
 依 Parallel mode 只先做純 Rust 核心；以下等上游到位：
 
-- **ROS 2 外層 crate（`ros/`，rclrs）**：訂閱 `SegmentationResult`、`Frame` 並以 `request_id` 配對，每個物體發一則 `ObjectGeometry`；16UC1 毫米轉公尺。等 [vision_interfaces#1](https://github.com/ycpss91255-lab/vision_interfaces/issues/1)（訊息與 Rust bindings）與範本 [ros_node-rs#1](https://github.com/ycpss91255-lab/ros_node-rs/issues/1)。
+- **ROS 2 外層 crate（`ros/`，rclrs）**：訂閱 `SegmentationResult`、`Frame` 並以 `request_id` 配對，每個 request 發一則 `ObjectGeometryArray`（每個物體一個 `ObjectGeometry` 項目）；16UC1 毫米轉公尺。等 [vision_interfaces#1](https://github.com/ycpss91255-lab/vision_interfaces/issues/1)（訊息與 Rust bindings）與範本 [ros_node-rs#1](https://github.com/ycpss91255-lab/ros_node-rs/issues/1)。
 - **`module.toml`**（輸入輸出 port 宣告）與排程器整合：等 [pipeline_scheduler#2](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/2)。
 - **`config/mask_geometry.param.yaml` ＋ schema**（正式預設值，D46、D50）、Dockerfile：隨 ros_node-rs 範本。
-- **CI 必要 check `gate`**：隨範本。
+- **CI**：目前 repo 根目錄的 `.github/workflows/gate.yml`（必要 check `gate`，在 Docker 內跑 `just test`）是暫用 gate；ros_node-rs 範本到位後改用範本的 CI。
 - 質心、平面表示、法向量方向與「平面品質不足不算 FAILED」已依 `ObjectGeometry` 的決定定案；ROS 外層負責把 `plane = None` 轉成 NaN。

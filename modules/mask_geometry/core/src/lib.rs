@@ -286,27 +286,24 @@ pub fn compute(
         fit_plane(&points, p)
     };
 
-    let geometry = match fit {
-        Ok(fit) => {
-            let (centroid, centroid_source) = match p.centroid_source {
-                CentroidSource::PlaneInliers => (fit.inlier_centroid, CentroidSource::PlaneInliers),
-                CentroidSource::AllValid => (centroid(&points), CentroidSource::AllValid),
-            };
-            Geometry {
-                plane: Some(face_camera(fit.plane, centroid)),
-                plane_status: PlaneStatus::Fitted,
-                centroid,
-                centroid_source,
-                points,
-            }
-        }
-        Err(status) => Geometry {
-            centroid: centroid(&points),
-            centroid_source: CentroidSource::AllValid,
-            plane: None,
-            plane_status: status,
-            points,
-        },
+    let (fit, plane_status) = match fit {
+        Ok(fit) => (Some(fit), PlaneStatus::Fitted),
+        Err(status) => (None, status),
     };
-    Ok(geometry)
+
+    // PlaneInliers only when a plane was fitted; otherwise fall back to AllValid.
+    let (centroid, centroid_source) = match (p.centroid_source, &fit) {
+        (CentroidSource::PlaneInliers, Some(fit)) => {
+            (fit.inlier_centroid, CentroidSource::PlaneInliers)
+        }
+        _ => (centroid(&points), CentroidSource::AllValid),
+    };
+
+    Ok(Geometry {
+        plane: fit.map(|fit| face_camera(fit.plane, centroid)),
+        plane_status,
+        centroid,
+        centroid_source,
+        points,
+    })
 }
