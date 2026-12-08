@@ -1,0 +1,21 @@
+<launch>
+  <!-- mask_geometry; runs in the namespace the caller pushes (e.g.
+       push-ros-namespace), never a global one.
+       Parameter layers, later wins: the repo param file, then the optional
+       deployment param file, then -p given to the node
+       (mask_geometry_ros::params). -->
+  <arg name="deploy_param_file" default=""
+       description="Deployment param file loaded after the repo one; empty: none."/>
+  <let name="repo_param_file" value="$(find-pkg-share mask_geometry_ros)/config/mask_geometry.param.yaml"/>
+  <let name="no_deploy_param_file" value="$(eval '\'$(var deploy_param_file)\' == \'\'')"/>
+
+  <node pkg="mask_geometry_ros" exec="mask_geometry" name="mask_geometry" output="screen"
+        if="$(var no_deploy_param_file)">
+    <param from="$(var repo_param_file)"/>
+  </node>
+  <node pkg="mask_geometry_ros" exec="mask_geometry" name="mask_geometry" output="screen"
+        unless="$(var no_deploy_param_file)">
+    <param from="$(var repo_param_file)"/>
+    <param from="$(var deploy_param_file)"/>
+  </node>
+</launch>

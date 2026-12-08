@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mask_geometry_ros</name>
+  <version>0.1.0</version>
+  <description>ROS 2 node mask_geometry: mask + aligned depth + intrinsics to point cloud, centroid and plane (wraps mask_geometry_core, rclrs).</description>
+  <maintainer email="54975526+ycpss91255@users.noreply.github.com">cyc</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>builtin_interfaces</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>shape_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>vision_interfaces</depend>
+
+  <exec_depend>ros2launch</exec_depend>
+
+  <export>
+    <build_type>ament_cargo</build_type>
+  </export>
+</package>

@@ -1,0 +1,52 @@
+# Repo default parameters of mask_geometry: every default lives here, not in
+# code (checked against schema/mask_geometry.schema.json).
+/**:
+  ros__parameters:
+    topics:
+      input:
+        frame: ~/input/frame
+        segmentation: ~/input/segmentation
+      output:
+        geometry: ~/output/geometry
+    # Between processing stages: reliable, volatile, keep last.
+    qos:
+      input:
+        frame:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+        segmentation:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+      output:
+        geometry:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+    # Valid depth is [min_depth_m, max_depth_m], metres.
+    min_depth_m: 0.1
+    max_depth_m: 10.0
+    # false: no plane fit (the plane fields of ObjectGeometry are NaN).
+    plane_fit_enabled: true
+    # Fewer valid points than this: no plane (>= 3).
+    min_plane_points: 10
+    # Point-to-plane distance counted as an inlier, metres.
+    ransac_distance_threshold_m: 0.005
+    # Number of RANSAC samples (>= 1).
+    ransac_max_iterations: 200
+    # Seed of the deterministic RANSAC sampler (>= 0).
+    ransac_seed: 42
+    # A plane with a lower inlier ratio is not reported ([0, 1]).
+    min_inlier_ratio: 0.5
+    # Centroid of all valid points (all_valid) or of the plane inliers
+    # (plane_inliers; falls back to all_valid without a plane).
+    centroid_source: all_valid
+    pairing:
+      # Unmatched Frame / SegmentationResult messages kept per side, waiting
+      # for the other half of their request_id; when full the oldest is
+      # dropped with a warning.
+      max_pending: 8

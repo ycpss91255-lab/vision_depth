@@ -2,7 +2,98 @@
 
 把**一個物體的 mask** 加上**對齊好的深度影像**與**相機內參**，算出這個物體在相機座標系下的 3D 幾何：點雲、質心、擬合平面（平面可能沒有，見〈PlaneStatus〉）（D25、D34）。規格見 [vision_depth#1](https://github.com/ycpss91255-lab/vision_depth/issues/1)。
 
-> 目前只有純 Rust 核心 crate `mask_geometry_core`（`core/`），不 import ROS（D9）。ROS 2 外層還沒做，見〈目前未完成〉。
+模組目錄是一個完整的 ROS 2 node（照 ros_node-rs 範本與其 `doc/node-spec.md`）：
+
+| 路徑 | 內容 |
+|---|---|
+| `core/` | 純 Rust 核心 crate `mask_geometry_core`，不 import ROS（D9） |
+| `ros/` | ROS 2 外層 crate／套件 `mask_geometry_ros`（rclrs 0.8，ROS 2 Humble）：node `mask_geometry` 與健康檢查指令 `node_ready` |
+| `config/mask_geometry.param.yaml` | 全部參數的預設值（程式內不寫預設值） |
+| `schema/mask_geometry.schema.json` | 參數檔的 JSON Schema |
+| `launch/mask_geometry.launch.xml` | launch 檔 |
+| `module.toml` | 給 pipeline_scheduler 的輸入輸出宣告 |
+| `Dockerfile`、`justfile` | 測試映像與 `just test`／`just lint` |
+
+排程器整合（`StepCommand`／`StepStatus`／接線公告）還沒接，見〈目前未完成〉。
+
+## ROS 介面
+
+### node
+
+- node 名稱 `mask_geometry`（套件 `mask_geometry_ros`，執行檔 `mask_geometry`）；一般 node（非 lifecycle）。
+- 跑多份時以 namespace 區分，不改 node 名稱；所有 topic 都是 private（`~/...`），不發布到全域 topic。
+- 介面型別固定 vision_interfaces `v0.1.0`。
+
+```sh
+ros2 launch mask_geometry_ros mask_geometry.launch.xml                      # repo 參數檔
+ros2 launch mask_geometry_ros mask_geometry.launch.xml deploy_param_file:=<部署參數檔>
+ros2 run mask_geometry_ros mask_geometry --ros-args -r __ns:=/vision \
+  --params-file <share>/config/mask_geometry.param.yaml -p centroid_source:=plane_inliers
+```
+
+### topic
+
+port 與 `module.toml` 一致；實際 topic 名稱由參數 `topics.<input|output>.<port>` 決定。
+
+| 方向 | port | 預設 topic | 型別 | 預設 QoS |
+|---|---|---|---|---|
+| 輸入 | `frame` | `~/input/frame` | `vision_interfaces/msg/Frame` | reliable、volatile、keep_last 10 |
+| 輸入 | `segmentation` | `~/input/segmentation` | `vision_interfaces/msg/SegmentationResult` | reliable、volatile、keep_last 10 |
+| 輸出 | `geometry` | `~/output/geometry` | `vision_interfaces/msg/ObjectGeometryArray` | reliable、volatile、keep_last 10 |
+
+例：namespace `/vision` 下，`~/input/frame` 展開為 `/vision/mask_geometry/input/frame`。
+
+覆蓋順序（後蓋前）：repo 參數檔 < 部署參數檔 < 啟動時 `-p`（不論 `-p` 在命令列的位置，由 `mask_geometry_ros::params` 保證）。remap `-r ~/input/frame:=...` 只在 `topics.input.frame` 維持預設值時生效；與 `-p` 同時給時 `-p` 優先。不支援帶 node 名稱前綴的 `-p <node>:<name>:=...`（rclrs 0.8 會忽略）。
+
+### 輸入轉換
+
+| 來源 | 轉換 |
+|---|---|
+| `Frame.depth` | `16UC1`（毫米，`0` = 沒有讀值）÷ 1000 → 公尺；`32FC1`（公尺）直接用；其他 encoding → 請求 FAILED。依 `step` 讀列（忽略列尾填充），遵守 `is_bigendian` |
+| `Frame.camera_info.k` | `fx = k[0]`、`cx = k[2]`、`fy = k[4]`、`cy = k[5]`；只用內參（D28），範圍檢查由核心做 |
+| `Instance.mask` | `mono8`，非 0 = 物體像素；必須與深度影像同尺寸 |
+
+### 配對
+
+- `Frame` 與 `SegmentationResult` 以 `header.request_id` 配對，到達順序不拘。
+- 每一邊最多暫存 `pairing.max_pending` 則還沒配到的訊息；滿了就丟掉該邊最舊的一則，並以 WARN 記錄是哪一邊、哪個 request_id。
+- 配到後立即處理，一個 request 發一則 `ObjectGeometryArray`。
+
+### 輸出 `ObjectGeometryArray`
+
+- `header`：照抄 `SegmentationResult.header`（`RequestHeader`：request_id、stamp、frame_id）。
+- `geometries`：每個成功的物體一個 `ObjectGeometry`，依 instance 順序；`prompt_name` 取自 `SegmentationResult`，`instance_id` 取自該 instance。
+
+| `ObjectGeometry` 欄位 | 內容 |
+|---|---|
+| `centroid` | 質心（`geometry_msgs/Point`，公尺，相機座標系），來源見 `centroid_source` |
+| `points` | `sensor_msgs/PointCloud2`：mask 內所有有效點（含平面離群點）；`height = 1`，欄位 `x`／`y`／`z` 為 FLOAT32、little endian，`point_step = 12`，`is_dense = true`；`header` 的 stamp、frame_id 取自 request |
+| `plane` | `shape_msgs/Plane` `coef = [a, b, c, d]`，`n·p + d = 0`，n 為朝向相機的單位法向量 |
+| `plane_inlier_ratio` | `[0, 1]` |
+| `plane_rmse` | 公尺 |
+
+**NaN 平面**：沒有平面時（`plane_fit_enabled = false`，或擬合品質不足：點太少、共線、零 inlier、inlier 比例低於 `min_inlier_ratio`，見〈PlaneStatus〉），`plane.coef` 四個值與 `plane_inlier_ratio`、`plane_rmse` 都是 NaN；`centroid` 與 `points` 照樣輸出。這不是 FAILED。下游以 `isnan(plane_inlier_ratio)` 判斷有沒有平面。
+
+### 失敗規則
+
+一個 request 裡：
+
+- **跳過單一物體**（不放進陣列，其他物體照樣輸出）：mask 不是 `mono8`（訊息引用 encoding）、mask 與深度影像尺寸不同（訊息寫出兩個尺寸）、mask 內沒有任何有效深度點。被跳過的物體以 WARN 記錄，之後會成為 DONE 的 `StepStatus.detail`，格式：`skipped 2 objects: <prompt_name>/<instance_id>: <原因>; ...`。
+- **整個 request FAILED**（不發訊息，以 ERROR 記錄原因；之後成為 FAILED 的 `StepStatus.detail`）：
+  - `SegmentationResult` 沒有任何 instance；
+  - 每個物體都被跳過（列出每一個 `<prompt_name>/<instance_id>`）；
+  - `Frame` 與 `SegmentationResult` 的 request_id 不同（node 內的配對不會發生，純函式仍檢查）；
+  - 影格層級的輸入錯誤：深度 encoding 不支援、內參不合法（訊息指出欄位，例如 `fx`）。
+- 單筆資料失敗不會讓 node 結束；log 依呼叫位置限流（同一位置每秒最多一筆）。
+- 啟動失敗（參數缺值、型別或值不合法、無法建立 endpoint）：log 指出參數名稱，以非 0 結束碼結束。
+
+### 就緒與健康檢查
+
+初始化（參數、endpoint、核心）完成後，node 寫入就緒檔 `$ROS_NODE_READY_DIR/<node 完整名稱，去掉開頭 / 並把 / 換成 .>`（未設定時目錄為 `/tmp/ros_node_ready`），內容為 `<pid> <starttime>`；啟動時先刪舊檔，正常結束（含 SIGINT／SIGTERM）時刪除。檢查指令：
+
+```sh
+ros2 run mask_geometry_ros node_ready /vision/mask_geometry   # 0 就緒、1 未就緒、2 用法錯誤
+```
 
 ## 輸入輸出（核心層）
 
@@ -19,7 +110,7 @@
 
 **無效深度**（不產生點、不計入有效點數）：`0`（沒有讀值）、`NaN`、`±inf`，以及落在 `[min_depth_m, max_depth_m]` 閉區間之外的值。
 
-> 相機常見的 16UC1（毫米）深度，轉成公尺由之後的 ROS 外層處理；核心只吃公尺。
+> 相機常見的 16UC1（毫米）深度，轉成公尺由 ROS 外層處理（見〈輸入轉換〉）；核心只吃公尺。
 
 ### 反投影慣例
 
@@ -60,19 +151,36 @@ y = (v - cy) · z / fy
 
 ## 參數
 
-全部可調（D38）。下表「建議預設值」是目前核心測試使用的基準值，**暫定**；正式預設值之後只放在 `config/mask_geometry.param.yaml` 並以 schema 驗證（D46、D50），以該檔為準。
+全部可調（D38）。預設值**只**在 `config/mask_geometry.param.yaml`（程式內只宣告、不給預設值，`script/lint/param_no_default.sh` 檢查），並以 `schema/mask_geometry.schema.json` 驗證。所有參數都是必要參數：參數檔缺值時 node 啟動失敗並指出參數名稱。
 
-| 參數 | 型別 | 建議預設值 | 限制 | 說明 |
+### 核心參數
+
+| 參數 | ROS 型別 | 預設值 | 限制 | 說明 |
 |---|---|---|---|---|
-| `min_depth_m` | f64 | `0.1` | `>= 0` | 有效深度下限（含） |
-| `max_depth_m` | f64 | `10.0` | `> min_depth_m` | 有效深度上限（含） |
-| `plane_fit_enabled` | bool | `true` | — | `false` 時不擬合平面，`plane_status = Disabled` |
-| `min_plane_points` | usize | `10` | `>= 3`（即使停用平面擬合也檢查） | 有效點少於此數 → 不擬合平面，`TooFewPoints` |
-| `ransac_distance_threshold_m` | f64 | `0.01` | `> 0` | 點到平面距離 ≤ 此值算 inlier |
-| `ransac_max_iterations` | usize | `200` | `>= 1` | RANSAC 取樣次數（固定次數，不提早結束） |
-| `ransac_seed` | u64 | `42` | — | RANSAC 亂數種子，確保結果可重現 |
-| `min_inlier_ratio` | f64 | `0.5` | `[0, 1]` | 最終 inlier 比例低於此 → 不回報平面，`LowInlierRatio` |
-| `centroid_source` | `CentroidSource` | `AllValid` | `AllValid`／`PlaneInliers` | 質心取所有有效點或平面 inlier；沒有平面時一律 `AllValid` |
+| `min_depth_m` | double | `0.1` | `>= 0` | 有效深度下限（含） |
+| `max_depth_m` | double | `10.0` | `> min_depth_m` | 有效深度上限（含） |
+| `plane_fit_enabled` | bool | `true` | — | `false` 時不擬合平面（`Disabled`，平面欄位為 NaN） |
+| `min_plane_points` | integer | `10` | `>= 3`（即使停用平面擬合也檢查） | 有效點少於此數 → 不擬合平面，`TooFewPoints` |
+| `ransac_distance_threshold_m` | double | `0.005` | `> 0` | 點到平面距離 ≤ 此值算 inlier |
+| `ransac_max_iterations` | integer | `200` | `>= 1` | RANSAC 取樣次數（固定次數，不提早結束） |
+| `ransac_seed` | integer | `42` | `>= 0` | RANSAC 亂數種子，確保結果可重現 |
+| `min_inlier_ratio` | double | `0.5` | `[0, 1]` | 最終 inlier 比例低於此 → 不回報平面，`LowInlierRatio` |
+| `centroid_source` | string | `all_valid` | `all_valid`／`plane_inliers` | 質心取所有有效點或平面 inlier；沒有平面時一律 `all_valid` |
+
+### 外層參數
+
+| 參數 | ROS 型別 | 預設值 | 限制 | 說明 |
+|---|---|---|---|---|
+| `topics.input.frame` | string | `~/input/frame` | 非空 | `frame` port 的 topic |
+| `topics.input.segmentation` | string | `~/input/segmentation` | 非空 | `segmentation` port 的 topic |
+| `topics.output.geometry` | string | `~/output/geometry` | 非空 | `geometry` port 的 topic |
+| `qos.<input\|output>.<port>.reliability` | string | `reliable` | `reliable`／`best_effort` | 每個 port 各一組 |
+| `qos.<input\|output>.<port>.durability` | string | `volatile` | `volatile`／`transient_local` | |
+| `qos.<input\|output>.<port>.history` | string | `keep_last` | `keep_last`／`keep_all` | |
+| `qos.<input\|output>.<port>.depth` | integer | `10` | `>= 1` | `keep_last` 的深度 |
+| `pairing.max_pending` | integer | `8` | `>= 1` | 每一邊暫存的未配對訊息數，見〈配對〉 |
+
+核心層對應的型別：`min_plane_points`、`ransac_max_iterations` 為 `usize`，`ransac_seed` 為 `u64`，`centroid_source` 為 `CentroidSource::{AllValid, PlaneInliers}`；ROS 外層（`mask_geometry_ros::params::core_params`）負責轉換並拒絕負數與未知字串。
 
 `Params::validate()` 會檢查上述限制（NaN 一律拒絕），`compute` 一開始也會呼叫它。
 
@@ -97,21 +205,20 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 ## 測試
 
-在本目錄執行（只在 Docker 內跑，映像 `rust:1-bookworm`）：
+在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、PyYAML／jsonschema、bats）：
 
 ```sh
-just test   # cargo test --workspace
-just lint   # clippy + rustfmt
+just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 node 級測試
+just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 ```
 
-核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
+repo 根目錄的 `just test` 會先檢查 CI workflow，再跑本模組的 `just test`。
+
+- 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
+- 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、配對、`module.toml` 與參數檔 port 一致、log 等級與限流。
+- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔。
 
 ## 目前未完成
 
-依 Parallel mode 只先做純 Rust 核心；以下等上游到位：
-
-- **ROS 2 外層 crate（`ros/`，rclrs）**：訂閱 `SegmentationResult`、`Frame` 並以 `request_id` 配對，每個 request 發一則 `ObjectGeometryArray`（每個物體一個 `ObjectGeometry` 項目）；16UC1 毫米轉公尺。等 [vision_interfaces#1](https://github.com/ycpss91255-lab/vision_interfaces/issues/1)（訊息與 Rust bindings）與範本 [ros_node-rs#1](https://github.com/ycpss91255-lab/ros_node-rs/issues/1)。
-- **`module.toml`**（輸入輸出 port 宣告）與排程器整合：等 [pipeline_scheduler#2](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/2)。
-- **`config/mask_geometry.param.yaml` ＋ schema**（正式預設值，D46、D50）、Dockerfile：隨 ros_node-rs 範本。
-- **CI**：目前 repo 根目錄的 `.github/workflows/gate.yml`（必要 check `gate`，在 Docker 內跑 `just test`）是暫用 gate；ros_node-rs 範本到位後改用範本的 CI。
-- 質心、平面表示、法向量方向與「平面品質不足不算 FAILED」已依 `ObjectGeometry` 的決定定案；ROS 外層負責把 `plane = None` 轉成 NaN。
+- **排程器整合**：訂閱 `StepCommand`、發布 `StepStatus`（DONE 時 detail 為跳過清單、FAILED 時為失敗原因）、套用接線公告（執行中改 port → topic 對應），等 [pipeline_scheduler#2](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/2) 第二刀。`ros/src/main.rs` 以 `scheduler hook` 註解標出掛點；目前每個配對到的 request 都直接處理。
+- **CI**：repo 根目錄的 `.github/workflows/gate.yml`（必要 check `gate`，在 Docker 內跑 `just test`）是暫用 gate；repo 根目錄的 `.base`、`setup.toml`、`.github/workflows/main.yaml`（對 `modules/*` 跑 matrix）待定。
