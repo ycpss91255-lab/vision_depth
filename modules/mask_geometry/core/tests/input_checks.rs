@@ -4,6 +4,10 @@ mod common;
 use common::*;
 use mask_geometry_core::{compute, Geometry, GeometryError, Intrinsics};
 
+/// A named mutation of the baseline intrinsics (alias only for clippy's
+/// `type_complexity`).
+type IntrinsicsCase = (&'static str, fn(&mut Intrinsics));
+
 fn expect_err(r: Result<Geometry, GeometryError>) -> GeometryError {
     match r {
         Ok(_) => panic!("expected Err, got Ok"),
@@ -22,10 +26,17 @@ fn mask_data_shorter_than_width_times_height_is_reported() {
     let err = expect_err(compute(&mask, &flat_depth(W, H, 1.0), &k, &p));
     assert_eq!(
         err,
-        GeometryError::DataLengthMismatch { which: "mask", expected: W * H, actual: W * H - 72 }
+        GeometryError::DataLengthMismatch {
+            which: "mask",
+            expected: W * H,
+            actual: W * H - 72
+        }
     );
     let msg = err.to_string();
-    assert!(msg.contains("3072") && msg.contains("3000"), "message lacks numbers: {msg}");
+    assert!(
+        msg.contains("3072") && msg.contains("3000"),
+        "message lacks numbers: {msg}"
+    );
 }
 
 #[test]
@@ -37,7 +48,11 @@ fn mask_data_longer_than_width_times_height_is_reported() {
     let err = expect_err(compute(&mask, &flat_depth(W, H, 1.0), &k, &p));
     assert_eq!(
         err,
-        GeometryError::DataLengthMismatch { which: "mask", expected: W * H, actual: W * H + 1 }
+        GeometryError::DataLengthMismatch {
+            which: "mask",
+            expected: W * H,
+            actual: W * H + 1
+        }
     );
 }
 
@@ -50,10 +65,17 @@ fn depth_data_shorter_than_width_times_height_is_reported() {
     let err = expect_err(compute(&full_mask(W, H), &depth, &k, &p));
     assert_eq!(
         err,
-        GeometryError::DataLengthMismatch { which: "depth", expected: W * H, actual: 100 }
+        GeometryError::DataLengthMismatch {
+            which: "depth",
+            expected: W * H,
+            actual: 100
+        }
     );
     let msg = err.to_string();
-    assert!(msg.contains("3072") && msg.contains("100"), "message lacks numbers: {msg}");
+    assert!(
+        msg.contains("3072") && msg.contains("100"),
+        "message lacks numbers: {msg}"
+    );
 }
 
 #[test]
@@ -65,7 +87,11 @@ fn depth_data_longer_than_width_times_height_is_reported() {
     let err = expect_err(compute(&full_mask(W, H), &depth, &k, &p));
     assert_eq!(
         err,
-        GeometryError::DataLengthMismatch { which: "depth", expected: W * H, actual: W * H + 5 }
+        GeometryError::DataLengthMismatch {
+            which: "depth",
+            expected: W * H,
+            actual: W * H + 5
+        }
     );
 }
 
@@ -76,7 +102,7 @@ fn invalid_intrinsics_are_rejected() {
     let p = params();
     let mask = full_mask(W, H);
     let depth = flat_depth(W, H, 1.0);
-    let cases: Vec<(&str, fn(&mut Intrinsics))> = vec![
+    let cases: Vec<IntrinsicsCase> = vec![
         ("fx = 0", |k| k.fx = 0.0),
         ("fx < 0", |k| k.fx = -500.0),
         ("fx NaN", |k| k.fx = f64::NAN),

@@ -117,10 +117,7 @@ pub enum GeometryError {
     /// message names the field and value.
     InvalidIntrinsics(String),
     /// Fewer valid depth points in the mask than `min_valid_points`.
-    TooFewValidPoints {
-        found: usize,
-        required: usize,
-    },
+    TooFewValidPoints { found: usize, required: usize },
     /// RANSAC found no usable sample, the inliers are (nearly) collinear,
     /// there are no inliers, or the inlier ratio is below `min_inlier_ratio`.
     PlaneFitFailed(String),
@@ -162,11 +159,12 @@ impl Params {
     /// `min_inlier_ratio` in `[0, 1]`. NaN is rejected everywhere.
     pub fn validate(&self) -> Result<(), GeometryError> {
         let invalid = |msg: String| Err(GeometryError::InvalidParams(msg));
-        // `!(a >= b)` style comparisons also reject NaN.
-        if !(self.min_depth_m >= 0.0) {
+        // Every float check rejects NaN explicitly.
+        if self.min_depth_m.is_nan() || self.min_depth_m < 0.0 {
             return invalid(format!("min_depth_m {} must be >= 0", self.min_depth_m));
         }
-        if !(self.max_depth_m > self.min_depth_m) {
+        // min_depth_m is known to be a number here.
+        if self.max_depth_m.is_nan() || self.max_depth_m <= self.min_depth_m {
             return invalid(format!(
                 "max_depth_m {} must be > min_depth_m {}",
                 self.max_depth_m, self.min_depth_m
@@ -178,7 +176,7 @@ impl Params {
                 self.min_valid_points
             ));
         }
-        if !(self.ransac_distance_threshold_m > 0.0) {
+        if self.ransac_distance_threshold_m.is_nan() || self.ransac_distance_threshold_m <= 0.0 {
             return invalid(format!(
                 "ransac_distance_threshold_m {} must be > 0",
                 self.ransac_distance_threshold_m

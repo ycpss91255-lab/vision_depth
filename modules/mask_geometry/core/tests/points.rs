@@ -21,8 +21,17 @@ fn points_follow_backprojection_in_row_major_order() {
     // spot checks against the formula: first, last, and an interior pixel
     let check = |idx: usize, u: usize, v: usize| {
         let z = depth.data[v * W + u] as f64;
-        let e = p3((u as f64 - 32.0) * z / 500.0, (v as f64 - 24.0) * z / 500.0, z);
-        assert_point_close(g.points[idx], e, 1e-12, &format!("point[{idx}] (u={u}, v={v})"));
+        let e = p3(
+            (u as f64 - 32.0) * z / 500.0,
+            (v as f64 - 24.0) * z / 500.0,
+            z,
+        );
+        assert_point_close(
+            g.points[idx],
+            e,
+            1e-12,
+            &format!("point[{idx}] (u={u}, v={v})"),
+        );
     };
     check(0, 5, 3); // first row-major pixel of the rect
     check(31, 36, 3); // end of first row
@@ -62,7 +71,10 @@ fn invalid_depth_values_are_excluded() {
 
     assert_eq!(g.points.len(), 40 * 32 - bad.len(), "point count");
     for q in &g.points {
-        assert!(q.x.is_finite() && q.y.is_finite() && q.z.is_finite(), "{q:?}");
+        assert!(
+            q.x.is_finite() && q.y.is_finite() && q.z.is_finite(),
+            "{q:?}"
+        );
         assert_close(q.z, 1.0, 1e-12, "only the z = 1 plane survives");
     }
 

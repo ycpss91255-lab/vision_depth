@@ -31,7 +31,9 @@ impl PlaneEq {
         let (e1, e2) = (sub(b, a), sub(c, a));
         let n = cross(e1, e2);
         let len = norm(n);
-        if !(len > DEGENERATE_SAMPLE_MAX_SIN * norm(e1) * norm(e2)) {
+        // Written as "not clearly non-collinear" so NaN also counts as degenerate.
+        let non_collinear = len > DEGENERATE_SAMPLE_MAX_SIN * norm(e1) * norm(e2);
+        if !non_collinear {
             return None;
         }
         let normal = scale(n, 1.0 / len);
@@ -120,11 +122,13 @@ fn least_squares(pts: &[Point3]) -> Result<PlaneEq, GeometryError> {
     }
     let e = eigen(&m);
     let [_, mid, max] = e.values;
-    // `!(>)` also rejects 0/0 (a single inlier) and NaN.
-    if !(mid > MIN_INLIER_SPREAD_RATIO * max) {
+    // Written as "not clearly spread" so 0 vs 0 (a single inlier) and NaN
+    // also fail.
+    let spread = mid > MIN_INLIER_SPREAD_RATIO * max;
+    if !spread {
         return Err(GeometryError::PlaneFitFailed(format!(
             "the {} inlier points are nearly collinear: scatter eigenvalue ratio \
-             mid/max = {:e} < {:e}, so no unique plane exists",
+             mid/max = {:e} <= {:e}, so no unique plane exists",
             pts.len(),
             mid / max,
             MIN_INLIER_SPREAD_RATIO
@@ -204,14 +208,34 @@ mod tests {
     fn score_with_zero_inliers_fails_even_with_min_inlier_ratio_zero() {
         // plane z = 1 (normal toward camera); every point is 1 m away from it
         let plane = PlaneEq {
-            normal: Point3 { x: 0.0, y: 0.0, z: -1.0 },
+            normal: Point3 {
+                x: 0.0,
+                y: 0.0,
+                z: -1.0,
+            },
             d: 1.0,
         };
         let points = [
-            Point3 { x: 0.0, y: 0.0, z: 2.0 },
-            Point3 { x: 0.1, y: 0.0, z: 2.0 },
-            Point3 { x: 0.0, y: 0.1, z: 2.0 },
-            Point3 { x: 0.1, y: 0.1, z: 2.0 },
+            Point3 {
+                x: 0.0,
+                y: 0.0,
+                z: 2.0,
+            },
+            Point3 {
+                x: 0.1,
+                y: 0.0,
+                z: 2.0,
+            },
+            Point3 {
+                x: 0.0,
+                y: 0.1,
+                z: 2.0,
+            },
+            Point3 {
+                x: 0.1,
+                y: 0.1,
+                z: 2.0,
+            },
         ];
         match score(plane, &points, &params(0.0)) {
             Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),

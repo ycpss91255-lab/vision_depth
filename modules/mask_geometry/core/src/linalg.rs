@@ -53,11 +53,11 @@ pub(crate) fn eigen(m: &Sym3) -> SymEigen {
             let c = 1.0 / (t * t + 1.0).sqrt();
             let s = t * c;
             // a <- Jᵀ a J
-            for k in 0..3 {
-                let akp = a[k][p];
-                let akq = a[k][q];
-                a[k][p] = c * akp - s * akq;
-                a[k][q] = s * akp + c * akq;
+            for row in a.iter_mut() {
+                let akp = row[p];
+                let akq = row[q];
+                row[p] = c * akp - s * akq;
+                row[q] = s * akp + c * akq;
             }
             for k in 0..3 {
                 let apk = a[p][k];

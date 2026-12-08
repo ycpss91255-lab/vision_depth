@@ -181,7 +181,12 @@ pub fn expected_points(mask: &Mask, depth: &DepthImage, k: &Intrinsics, p: &Para
             let i = v * depth.width + u;
             let z = depth.data[i];
             let zf = z as f64;
-            if mask.data[i] && z.is_finite() && z != 0.0 && zf >= p.min_depth_m && zf <= p.max_depth_m {
+            if mask.data[i]
+                && z.is_finite()
+                && z != 0.0
+                && zf >= p.min_depth_m
+                && zf <= p.max_depth_m
+            {
                 out.push(backproject(k, u, v, z));
             }
         }

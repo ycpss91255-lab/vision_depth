@@ -30,6 +30,9 @@ fn same_seed_gives_identical_results() {
     assert_eq!(a.center, b.center);
     assert_eq!(a.plane.normal, b.plane.normal);
     assert_eq!(a.plane.d.to_bits(), b.plane.d.to_bits());
-    assert_eq!(a.plane.inlier_ratio.to_bits(), b.plane.inlier_ratio.to_bits());
+    assert_eq!(
+        a.plane.inlier_ratio.to_bits(),
+        b.plane.inlier_ratio.to_bits()
+    );
     assert_eq!(a.plane.rms_error_m.to_bits(), b.plane.rms_error_m.to_bits());
 }

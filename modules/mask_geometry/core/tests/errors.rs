@@ -2,7 +2,12 @@
 mod common;
 
 use common::*;
-use mask_geometry_core::{compute, Geometry, GeometryError};
+use mask_geometry_core::{compute, Geometry, GeometryError, Params};
+
+/// A named mutation of the baseline params (type aliases keep clippy's
+/// `type_complexity` quiet; no behaviour).
+type ParamsCase = (&'static str, Box<dyn Fn(&mut Params)>);
+type ParamsFnCase = (&'static str, fn(&mut Params));
 
 /// `Geometry` is not `Debug` in the contract, so no `unwrap_err`.
 fn expect_err(r: Result<Geometry, GeometryError>) -> GeometryError {
@@ -23,10 +28,19 @@ fn too_few_valid_points_reports_found_and_required() {
     mask.data[6 * W + 7] = true;
 
     let err = expect_err(compute(&mask, &depth, &k, &p));
-    assert_eq!(err, GeometryError::TooFewValidPoints { found: 2, required: 10 });
+    assert_eq!(
+        err,
+        GeometryError::TooFewValidPoints {
+            found: 2,
+            required: 10
+        }
+    );
 
     let msg = err.to_string();
-    assert!(msg.contains('2') && msg.contains("10"), "message lacks numbers: {msg}");
+    assert!(
+        msg.contains('2') && msg.contains("10"),
+        "message lacks numbers: {msg}"
+    );
     let _: &dyn std::error::Error = &err;
 }
 
@@ -41,7 +55,13 @@ fn invalid_depth_does_not_count_toward_min_valid_points() {
     let mask = full_mask(W, H);
 
     let err = expect_err(compute(&mask, &depth, &k, &p));
-    assert_eq!(err, GeometryError::TooFewValidPoints { found: 2, required: 10 });
+    assert_eq!(
+        err,
+        GeometryError::TooFewValidPoints {
+            found: 2,
+            required: 10
+        }
+    );
 }
 
 /// Test 9: empty mask.
@@ -52,7 +72,10 @@ fn empty_mask_reports_zero_found() {
     let err = expect_err(compute(&empty_mask(W, H), &flat_depth(W, H, 1.0), &k, &p));
     assert_eq!(
         err,
-        GeometryError::TooFewValidPoints { found: 0, required: p.min_valid_points }
+        GeometryError::TooFewValidPoints {
+            found: 0,
+            required: p.min_valid_points
+        }
     );
 }
 
@@ -61,12 +84,34 @@ fn empty_mask_reports_zero_found() {
 fn size_mismatch_is_reported_as_width_height() {
     let k = intrinsics();
     let p = params();
-    let err = expect_err(compute(&full_mask(64, 48), &flat_depth(32, 24, 1.0), &k, &p));
-    assert_eq!(err, GeometryError::SizeMismatch { mask: (64, 48), depth: (32, 24) });
+    let err = expect_err(compute(
+        &full_mask(64, 48),
+        &flat_depth(32, 24, 1.0),
+        &k,
+        &p,
+    ));
+    assert_eq!(
+        err,
+        GeometryError::SizeMismatch {
+            mask: (64, 48),
+            depth: (32, 24)
+        }
+    );
 
     // same pixel count, transposed: still a mismatch
-    let err = expect_err(compute(&full_mask(48, 64), &flat_depth(64, 48, 1.0), &k, &p));
-    assert_eq!(err, GeometryError::SizeMismatch { mask: (48, 64), depth: (64, 48) });
+    let err = expect_err(compute(
+        &full_mask(48, 64),
+        &flat_depth(64, 48, 1.0),
+        &k,
+        &p,
+    ));
+    assert_eq!(
+        err,
+        GeometryError::SizeMismatch {
+            mask: (48, 64),
+            depth: (64, 48)
+        }
+    );
 }
 
 /// Test 11: Params::validate rejects bad values; compute surfaces the same error.
@@ -74,12 +119,30 @@ fn size_mismatch_is_reported_as_width_height() {
 fn params_validate_rejects_invalid_values() {
     assert_eq!(params().validate(), Ok(()), "baseline params are valid");
 
-    let cases: Vec<(&str, Box<dyn Fn(&mut mask_geometry_core::Params)>)> = vec![
-        ("min == max", Box::new(|p| { p.min_depth_m = 1.0; p.max_depth_m = 1.0; })),
-        ("min > max", Box::new(|p| { p.min_depth_m = 5.0; p.max_depth_m = 1.0; })),
+    let cases: Vec<ParamsCase> = vec![
+        (
+            "min == max",
+            Box::new(|p| {
+                p.min_depth_m = 1.0;
+                p.max_depth_m = 1.0;
+            }),
+        ),
+        (
+            "min > max",
+            Box::new(|p| {
+                p.min_depth_m = 5.0;
+                p.max_depth_m = 1.0;
+            }),
+        ),
         ("min < 0", Box::new(|p| p.min_depth_m = -0.1)),
-        ("threshold == 0", Box::new(|p| p.ransac_distance_threshold_m = 0.0)),
-        ("threshold < 0", Box::new(|p| p.ransac_distance_threshold_m = -0.01)),
+        (
+            "threshold == 0",
+            Box::new(|p| p.ransac_distance_threshold_m = 0.0),
+        ),
+        (
+            "threshold < 0",
+            Box::new(|p| p.ransac_distance_threshold_m = -0.01),
+        ),
         ("iterations == 0", Box::new(|p| p.ransac_max_iterations = 0)),
         ("inlier ratio < 0", Box::new(|p| p.min_inlier_ratio = -0.1)),
         ("inlier ratio > 1", Box::new(|p| p.min_inlier_ratio = 1.1)),
@@ -148,7 +211,10 @@ fn single_row_mask_on_fronto_plane_is_collinear_and_fails() {
     match compute(&mask, &flat_depth(W, H, 1.0), &k, &p) {
         Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
         Err(e) => panic!("expected PlaneFitFailed, got {e:?}"),
-        Ok(g) => panic!("expected PlaneFitFailed, got Ok (normal {:?})", g.plane.normal),
+        Ok(g) => panic!(
+            "expected PlaneFitFailed, got Ok (normal {:?})",
+            g.plane.normal
+        ),
     }
 }
 
@@ -164,7 +230,10 @@ fn single_row_mask_on_tilted_plane_is_collinear_and_fails() {
     match compute(&mask, &plane_depth(&k, W, H, n, d), &k, &p) {
         Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
         Err(e) => panic!("expected PlaneFitFailed, got {e:?}"),
-        Ok(g) => panic!("expected PlaneFitFailed, got Ok (normal {:?})", g.plane.normal),
+        Ok(g) => panic!(
+            "expected PlaneFitFailed, got Ok (normal {:?})",
+            g.plane.normal
+        ),
     }
 }
 
@@ -178,17 +247,22 @@ fn single_column_mask_on_tilted_plane_is_collinear_and_fails() {
     match compute(&mask, &plane_depth(&k, W, H, n, d), &k, &p) {
         Err(GeometryError::PlaneFitFailed(msg)) => assert!(!msg.is_empty()),
         Err(e) => panic!("expected PlaneFitFailed, got {e:?}"),
-        Ok(g) => panic!("expected PlaneFitFailed, got Ok (normal {:?})", g.plane.normal),
+        Ok(g) => panic!(
+            "expected PlaneFitFailed, got Ok (normal {:?})",
+            g.plane.normal
+        ),
     }
 }
 
 /// D: NaN in float params is rejected.
 #[test]
 fn params_validate_rejects_nan() {
-    let cases: Vec<(&str, fn(&mut mask_geometry_core::Params))> = vec![
+    let cases: Vec<ParamsFnCase> = vec![
         ("min_depth_m NaN", |p| p.min_depth_m = f64::NAN),
         ("max_depth_m NaN", |p| p.max_depth_m = f64::NAN),
-        ("ransac_distance_threshold_m NaN", |p| p.ransac_distance_threshold_m = f64::NAN),
+        ("ransac_distance_threshold_m NaN", |p| {
+            p.ransac_distance_threshold_m = f64::NAN
+        }),
         ("min_inlier_ratio NaN", |p| p.min_inlier_ratio = f64::NAN),
     ];
     for (name, mutate) in cases {

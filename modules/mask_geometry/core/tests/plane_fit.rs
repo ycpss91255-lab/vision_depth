@@ -72,7 +72,11 @@ fn gaussian_noise_2mm_normal_within_1deg_center_within_5mm() {
     let g = compute(&mask, &noisy, &k, &p).expect("compute should succeed");
 
     let a = angle(g.plane.normal, n_true);
-    assert!(a < 1f64.to_radians(), "normal angle error {} deg", a.to_degrees());
+    assert!(
+        a < 1f64.to_radians(),
+        "normal angle error {} deg",
+        a.to_degrees()
+    );
     let e = dist(g.center, clean_center);
     assert!(e < 0.005, "center error {e} m >= 5 mm");
     assert!(g.plane.rms_error_m > 0.0, "rms should reflect the noise");
@@ -109,7 +113,11 @@ fn outliers_20_percent_rejected_by_ransac() {
     let g = compute(&mask, &depth, &k, &p).expect("compute should succeed");
 
     let a = angle(g.plane.normal, n_true);
-    assert!(a < 1f64.to_radians(), "normal angle error {} deg", a.to_degrees());
+    assert!(
+        a < 1f64.to_radians(),
+        "normal angle error {} deg",
+        a.to_degrees()
+    );
     assert_close(g.plane.inlier_ratio, 0.8, 0.05, "inlier_ratio");
     assert_eq!(g.points.len(), W * H, "outliers are still valid points");
 }
@@ -136,9 +144,22 @@ fn center_is_centroid_of_all_valid_points_including_outliers() {
     let inliers: Vec<_> = all.iter().copied().filter(|q| q.z == 1.0).collect();
     let c_all = centroid(&all);
     let c_in = centroid(&inliers);
-    assert!(dist(c_all, c_in) > 0.05, "scene sanity: centroids must differ");
+    assert!(
+        dist(c_all, c_in) > 0.05,
+        "scene sanity: centroids must differ"
+    );
 
-    assert_point_close(g.center, c_all, 1e-9, "center = centroid of all valid points");
+    assert_point_close(
+        g.center,
+        c_all,
+        1e-9,
+        "center = centroid of all valid points",
+    );
     let n_in = (W * H - W * H / 5) as f64;
-    assert_close(g.plane.inlier_ratio, n_in / (W * H) as f64, 1e-12, "inlier_ratio");
+    assert_close(
+        g.plane.inlier_ratio,
+        n_in / (W * H) as f64,
+        1e-12,
+        "inlier_ratio",
+    );
 }
