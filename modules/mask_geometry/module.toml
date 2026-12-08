@@ -1,0 +1,17 @@
+# Scheduler contract of this module (pipeline_scheduler doc/contract.md §2).
+# Ports match topics.input.<port> / topics.output.<port> of
+# config/mask_geometry.param.yaml.
+[module]
+name = "mask_geometry"
+
+[[inputs]]
+port = "frame"
+type = "vision_interfaces/msg/Frame"
+
+[[inputs]]
+port = "segmentation"
+type = "vision_interfaces/msg/SegmentationResult"
+
+[[outputs]]
+port = "geometry"
+type = "vision_interfaces/msg/ObjectGeometryArray"

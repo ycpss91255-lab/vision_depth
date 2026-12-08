@@ -1,0 +1,225 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Parameters for mask_geometry",
+  "type": "object",
+  "definitions": {
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "qos": {
+      "type": "object",
+      "properties": {
+        "reliability": {
+          "type": "string",
+          "enum": [
+            "reliable",
+            "best_effort"
+          ]
+        },
+        "durability": {
+          "type": "string",
+          "enum": [
+            "volatile",
+            "transient_local"
+          ]
+        },
+        "history": {
+          "type": "string",
+          "enum": [
+            "keep_last",
+            "keep_all"
+          ]
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Queue depth; used with history keep_last."
+        }
+      },
+      "required": [
+        "reliability",
+        "durability",
+        "history",
+        "depth"
+      ],
+      "additionalProperties": false
+    },
+    "mask_geometry": {
+      "type": "object",
+      "properties": {
+        "topics": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "$ref": "#/definitions/topic"
+                },
+                "segmentation": {
+                  "$ref": "#/definitions/topic"
+                }
+              },
+              "required": [
+                "frame",
+                "segmentation"
+              ],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "geometry": {
+                  "$ref": "#/definitions/topic"
+                }
+              },
+              "required": [
+                "geometry"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "input",
+            "output"
+          ],
+          "additionalProperties": false
+        },
+        "qos": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "$ref": "#/definitions/qos"
+                },
+                "segmentation": {
+                  "$ref": "#/definitions/qos"
+                }
+              },
+              "required": [
+                "frame",
+                "segmentation"
+              ],
+              "additionalProperties": false
+            },
+            "output": {
+              "type": "object",
+              "properties": {
+                "geometry": {
+                  "$ref": "#/definitions/qos"
+                }
+              },
+              "required": [
+                "geometry"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "input",
+            "output"
+          ],
+          "additionalProperties": false
+        },
+        "min_depth_m": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Lower bound of valid depth, metres (< max_depth_m)."
+        },
+        "max_depth_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Upper bound of valid depth, metres (> min_depth_m)."
+        },
+        "plane_fit_enabled": {
+          "type": "boolean",
+          "description": "false: no plane fit; the plane fields are NaN."
+        },
+        "min_plane_points": {
+          "type": "integer",
+          "minimum": 3,
+          "description": "Fewer valid points than this: no plane."
+        },
+        "ransac_distance_threshold_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Point-to-plane distance counted as an inlier, metres."
+        },
+        "ransac_max_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of RANSAC samples."
+        },
+        "ransac_seed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seed of the deterministic RANSAC sampler."
+        },
+        "min_inlier_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "A plane with a lower inlier ratio is not reported."
+        },
+        "centroid_source": {
+          "type": "string",
+          "enum": [
+            "all_valid",
+            "plane_inliers"
+          ],
+          "description": "Points the centroid is computed from."
+        },
+        "pairing": {
+          "type": "object",
+          "properties": {
+            "max_pending": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Unmatched messages kept per side; the oldest is dropped when full."
+            }
+          },
+          "required": [
+            "max_pending"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "topics",
+        "qos",
+        "min_depth_m",
+        "max_depth_m",
+        "plane_fit_enabled",
+        "min_plane_points",
+        "ransac_distance_threshold_m",
+        "ransac_max_iterations",
+        "ransac_seed",
+        "min_inlier_ratio",
+        "centroid_source",
+        "pairing"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": {
+          "$ref": "#/definitions/mask_geometry"
+        }
+      },
+      "required": [
+        "ros__parameters"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "/**"
+  ],
+  "additionalProperties": false
+}
