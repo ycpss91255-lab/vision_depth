@@ -157,7 +157,7 @@ impl Pipeline {
             }
             Err(e) => {
                 // scheduler hook: StepStatus FAILED, detail = e.to_string().
-                log::error!("request '{request_id}': FAILED: {e}");
+                log::error!("request '{request_id}': output/geometry: FAILED: {e}");
             }
         }
     }
