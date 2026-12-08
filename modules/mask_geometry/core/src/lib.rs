@@ -1,9 +1,12 @@
 //! mask_geometry core: mask + aligned depth + camera intrinsics
-//! -> point cloud, center point and fitted plane, in the camera frame (D25, D28).
+//! -> point cloud, centroid and (optional) fitted plane, in the camera frame
+//! (D25, D28).
 //! Pure Rust; never imports ROS (D9).
 //!
 //! Entry point: [`compute`]. Failures are reported as [`GeometryError`], whose
-//! `Display` text is the human-readable FAILED reason.
+//! `Display` text is the human-readable FAILED reason. FAILED is reserved for
+//! bad input and "no valid depth point"; a plane that cannot be fitted is not
+//! a failure, see [`PlaneStatus`].
 
 mod cloud;
 mod input;
@@ -16,7 +19,7 @@ use std::fmt;
 
 use cloud::backproject;
 use input::check_inputs;
-use plane::fit_plane;
+use plane::{face_camera, fit_plane};
 use vec3::centroid;
 
 /// Pinhole camera intrinsics, in pixels. Only intrinsics are used; the camera
@@ -46,6 +49,18 @@ pub struct Mask {
     pub data: Vec<bool>,
 }
 
+/// Which points [`Geometry::centroid`] is the centroid of (D38, G1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CentroidSource {
+    /// All valid points in the mask, outliers included (suggested default).
+    AllValid,
+    /// The inliers of the fitted plane; falls back to [`AllValid`] when no
+    /// plane is reported.
+    ///
+    /// [`AllValid`]: CentroidSource::AllValid
+    PlaneInliers,
+}
+
 /// Algorithm parameters (D38). Check them with [`Params::validate`];
 /// [`compute`] does so itself.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,16 +68,22 @@ pub struct Params {
     /// Valid depth is the closed interval `[min_depth_m, max_depth_m]`.
     pub min_depth_m: f64,
     pub max_depth_m: f64,
-    /// Fewer valid points than this -> `TooFewValidPoints`.
-    pub min_valid_points: usize,
+    /// `false` -> no plane fit; `plane = None`, status [`PlaneStatus::Disabled`].
+    pub plane_fit_enabled: bool,
+    /// `>= 3`. Fewer valid points than this -> no plane,
+    /// [`PlaneStatus::TooFewPoints`].
+    pub min_plane_points: usize,
     /// Point-to-plane distance `<=` this counts as an inlier.
     pub ransac_distance_threshold_m: f64,
     /// Number of RANSAC 3-point samples (no early exit).
     pub ransac_max_iterations: usize,
     /// Seed of the deterministic RANSAC sampler.
     pub ransac_seed: u64,
-    /// In `[0, 1]`; a lower inlier ratio -> `PlaneFitFailed`.
+    /// In `[0, 1]`; a lower inlier ratio -> no plane,
+    /// [`PlaneStatus::LowInlierRatio`].
     pub min_inlier_ratio: f64,
+    /// Which points the centroid is computed from.
+    pub centroid_source: CentroidSource,
 }
 
 /// Point or vector in the camera frame, metres.
@@ -74,7 +95,7 @@ pub struct Point3 {
 }
 
 /// Plane `normal·p + d = 0`; `normal` is unit length and faces the camera
-/// (`normal·center < 0`).
+/// (`normal·centroid < 0`, with the reported [`Geometry::centroid`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Plane {
     pub normal: Point3,
@@ -82,17 +103,41 @@ pub struct Plane {
     /// Fraction of all valid points within `ransac_distance_threshold_m` of
     /// the final (refined) plane.
     pub inlier_ratio: f64,
-    /// RMS point-to-plane distance of the inliers.
-    pub rms_error_m: f64,
+    /// RMS point-to-plane distance of the inliers, metres.
+    pub rmse_m: f64,
+}
+
+/// Whether [`Geometry::plane`] was computed, and if not, why.
+/// `Fitted` exactly when `plane` is `Some`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlaneStatus {
+    /// A plane was fitted and passed the quality checks.
+    Fitted,
+    /// `plane_fit_enabled` is `false`.
+    Disabled,
+    /// Fewer valid points than `min_plane_points`.
+    TooFewPoints { found: usize, required: usize },
+    /// No non-degenerate RANSAC sample, or the refinement inliers are
+    /// (nearly) collinear: no unique plane.
+    Collinear,
+    /// The refined plane has no inliers at all.
+    NoInliers,
+    /// The refined plane's inlier ratio is below `min_inlier_ratio`.
+    LowInlierRatio { ratio: f64, min: f64 },
 }
 
 /// Result of [`compute`] for one object, camera frame (D25).
 pub struct Geometry {
-    /// Valid mask points in row-major pixel order.
+    /// All valid mask points (outliers included) in row-major pixel order.
     pub points: Vec<Point3>,
-    /// Centroid of all valid points.
-    pub center: Point3,
-    pub plane: Plane,
+    /// Centroid of the points named by `centroid_source`.
+    pub centroid: Point3,
+    /// The source actually used: `PlaneInliers` was requested and a plane was
+    /// fitted, otherwise `AllValid`.
+    pub centroid_source: CentroidSource,
+    /// The fitted plane; `None` when not computed (the ROS layer reports NaN).
+    pub plane: Option<Plane>,
+    pub plane_status: PlaneStatus,
 }
 
 /// Why [`compute`] failed (the FAILED reason). `Display` includes the
@@ -116,11 +161,9 @@ pub enum GeometryError {
     /// `fx`/`fy` not finite and positive, or `cx`/`cy` not finite; the
     /// message names the field and value.
     InvalidIntrinsics(String),
-    /// Fewer valid depth points in the mask than `min_valid_points`.
-    TooFewValidPoints { found: usize, required: usize },
-    /// RANSAC found no usable sample, the inliers are (nearly) collinear,
-    /// there are no inliers, or the inlier ratio is below `min_inlier_ratio`.
-    PlaneFitFailed(String),
+    /// No masked pixel has a valid depth, so there is no centroid.
+    /// `masked_pixels` is the number of `true` mask pixels.
+    NoValidDepth { masked_pixels: usize },
 }
 
 impl fmt::Display for GeometryError {
@@ -141,11 +184,10 @@ impl fmt::Display for GeometryError {
             ),
             GeometryError::InvalidParams(msg) => write!(f, "invalid parameters: {msg}"),
             GeometryError::InvalidIntrinsics(msg) => write!(f, "invalid intrinsics: {msg}"),
-            GeometryError::TooFewValidPoints { found, required } => write!(
+            GeometryError::NoValidDepth { masked_pixels } => write!(
                 f,
-                "too few valid depth points in mask: found {found}, required {required}"
+                "no valid depth point in mask ({masked_pixels} masked pixels)"
             ),
-            GeometryError::PlaneFitFailed(msg) => write!(f, "plane fit failed: {msg}"),
         }
     }
 }
@@ -154,7 +196,7 @@ impl std::error::Error for GeometryError {}
 
 impl Params {
     /// Reject out-of-range values with [`GeometryError::InvalidParams`]:
-    /// `0 <= min_depth_m < max_depth_m`, `min_valid_points >= 3`,
+    /// `0 <= min_depth_m < max_depth_m`, `min_plane_points >= 3`,
     /// `ransac_distance_threshold_m > 0`, `ransac_max_iterations >= 1`,
     /// `min_inlier_ratio` in `[0, 1]`. NaN is rejected everywhere.
     pub fn validate(&self) -> Result<(), GeometryError> {
@@ -170,10 +212,11 @@ impl Params {
                 self.max_depth_m, self.min_depth_m
             ));
         }
-        if self.min_valid_points < 3 {
+        // Checked even when plane_fit_enabled is false.
+        if self.min_plane_points < 3 {
             return invalid(format!(
-                "min_valid_points {} must be >= 3",
-                self.min_valid_points
+                "min_plane_points {} must be >= 3",
+                self.min_plane_points
             ));
         }
         if self.ransac_distance_threshold_m.is_nan() || self.ransac_distance_threshold_m <= 0.0 {
@@ -205,14 +248,15 @@ impl Params {
 ///    `width * height` ([`GeometryError::DataLengthMismatch`]); nothing is
 ///    indexed before this, so malformed input never panics;
 /// 4. back-project the masked pixels with valid depth (finite, non-zero, in
-///    `[min_depth_m, max_depth_m]`) into camera-frame points;
-/// 5. require at least `min_valid_points` of them
-///    ([`GeometryError::TooFewValidPoints`]);
-/// 6. `center` = centroid of all valid points;
-/// 7. fit a plane with RANSAC + least-squares refinement, normal facing the
-///    camera ([`GeometryError::PlaneFitFailed`] when the points are (nearly)
-///    collinear, there are no inliers, or the inlier ratio is below
-///    `min_inlier_ratio`).
+///    `[min_depth_m, max_depth_m]`) into camera-frame points; none at all ->
+///    [`GeometryError::NoValidDepth`];
+/// 5. plane: `Disabled` if `plane_fit_enabled` is false, else `TooFewPoints`
+///    below `min_plane_points`, else RANSAC + least-squares refinement
+///    (`Collinear`, `NoInliers` or `LowInlierRatio` when no plane is
+///    reported). None of these is an error;
+/// 6. centroid: of the refined plane's inliers if `PlaneInliers` is requested
+///    and a plane was fitted, otherwise of all valid points;
+/// 7. orient the plane normal toward the camera (`normal·centroid < 0`).
 ///
 /// Deterministic: the same inputs and `ransac_seed` give bit-identical output.
 pub fn compute(
@@ -225,18 +269,41 @@ pub fn compute(
     check_inputs(mask, depth, k)?;
 
     let points = backproject(mask, depth, k, p);
-    if points.len() < p.min_valid_points {
-        return Err(GeometryError::TooFewValidPoints {
-            found: points.len(),
-            required: p.min_valid_points,
+    if points.is_empty() {
+        return Err(GeometryError::NoValidDepth {
+            masked_pixels: mask.data.iter().filter(|&&m| m).count(),
         });
     }
 
-    let center = centroid(&points);
-    let plane = fit_plane(&points, center, p)?;
+    let fit = if !p.plane_fit_enabled {
+        Err(PlaneStatus::Disabled)
+    } else if points.len() < p.min_plane_points {
+        Err(PlaneStatus::TooFewPoints {
+            found: points.len(),
+            required: p.min_plane_points,
+        })
+    } else {
+        fit_plane(&points, p)
+    };
+
+    let (fit, plane_status) = match fit {
+        Ok(fit) => (Some(fit), PlaneStatus::Fitted),
+        Err(status) => (None, status),
+    };
+
+    // PlaneInliers only when a plane was fitted; otherwise fall back to AllValid.
+    let (centroid, centroid_source) = match (p.centroid_source, &fit) {
+        (CentroidSource::PlaneInliers, Some(fit)) => {
+            (fit.inlier_centroid, CentroidSource::PlaneInliers)
+        }
+        _ => (centroid(&points), CentroidSource::AllValid),
+    };
+
     Ok(Geometry {
+        plane: fit.map(|fit| face_camera(fit.plane, centroid)),
+        plane_status,
+        centroid,
+        centroid_source,
         points,
-        center,
-        plane,
     })
 }

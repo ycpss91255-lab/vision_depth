@@ -2,7 +2,10 @@
 //! No extra crates: deterministic PRNG (SplitMix64) + Box-Muller live here.
 #![allow(dead_code)]
 
-use mask_geometry_core::{DepthImage, Intrinsics, Mask, Params, Point3};
+use mask_geometry_core::{
+    CentroidSource, DepthImage, Geometry, GeometryError, Intrinsics, Mask, Params, Plane,
+    PlaneStatus, Point3,
+};
 
 pub const W: usize = 64;
 pub const H: usize = 48;
@@ -22,12 +25,70 @@ pub fn params() -> Params {
     Params {
         min_depth_m: 0.1,
         max_depth_m: 10.0,
-        min_valid_points: 10,
+        plane_fit_enabled: true,
+        min_plane_points: 10,
         ransac_distance_threshold_m: 0.01,
         ransac_max_iterations: 200,
         ransac_seed: 42,
         min_inlier_ratio: 0.5,
+        centroid_source: CentroidSource::AllValid,
     }
+}
+
+// ---------- result checks ----------
+
+/// Invariant (every Ok result): `plane_status == Fitted` <=> `plane.is_some()`.
+pub fn check_invariant(g: &Geometry) {
+    assert_eq!(
+        g.plane_status == PlaneStatus::Fitted,
+        g.plane.is_some(),
+        "invariant Fitted <=> Some broken: status {:?}, plane {:?}",
+        g.plane_status,
+        g.plane
+    );
+}
+
+/// Unwrap an Ok result and check the invariant. `Geometry` is not `Debug`,
+/// so this is the way to unwrap a `compute` result in the tests.
+pub fn expect_ok(r: Result<Geometry, GeometryError>, what: &str) -> Geometry {
+    match r {
+        Ok(g) => {
+            check_invariant(&g);
+            g
+        }
+        Err(e) => panic!("{what}: expected Ok, got Err({e:?})"),
+    }
+}
+
+/// `Geometry` is not `Debug`, so no `unwrap_err`.
+pub fn expect_err(r: Result<Geometry, GeometryError>) -> GeometryError {
+    match r {
+        Ok(g) => panic!(
+            "expected Err, got Ok (status {:?}, {} points)",
+            g.plane_status,
+            g.points.len()
+        ),
+        Err(e) => e,
+    }
+}
+
+/// The fitted plane; panics (with the status) when there is none.
+pub fn fitted(g: &Geometry) -> Plane {
+    check_invariant(g);
+    assert_eq!(g.plane_status, PlaneStatus::Fitted, "plane_status");
+    g.plane
+        .unwrap_or_else(|| panic!("expected a fitted plane, status {:?}", g.plane_status))
+}
+
+/// No plane: `plane == None` and the status is not `Fitted`.
+pub fn assert_no_plane(g: &Geometry) {
+    check_invariant(g);
+    assert!(
+        g.plane.is_none(),
+        "expected plane None, got {:?} (status {:?})",
+        g.plane,
+        g.plane_status
+    );
 }
 
 // ---------- vectors ----------
