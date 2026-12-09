@@ -90,7 +90,7 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
     })
 }
 
-/// Input and output port names (module.toml).
+/// Port names (module.toml; also the `<port>` of topics.* and qos.*).
 const FRAME: &str = "frame";
 const SEGMENTATION: &str = "segmentation";
 const GEOMETRY: &str = "geometry";
@@ -98,37 +98,43 @@ const GEOMETRY: &str = "geometry";
 /// One ONCE request: its paired inputs -> the array on output/geometry,
 /// then DONE (with the skipped objects as detail) or FAILED.
 fn handle(req: StepRequest, params: &Params, output: &OutputPort<ObjectGeometryArray>) {
-    let request_id = req.request_id().to_string();
+    match process(&req, params, output) {
+        Ok(detail) => req.done_with(&detail),
+        Err(reason) => req.failed(&reason),
+    }
+}
+
+/// Processes and publishes one request: `Ok(DONE detail)` or
+/// `Err(FAILED reason)`, each logged here with the request_id.
+fn process(
+    req: &StepRequest,
+    params: &Params,
+    output: &OutputPort<ObjectGeometryArray>,
+) -> Result<String, String> {
+    let request_id = req.request_id();
     let (Some(frame), Some(seg)) = (
         req.input::<Frame>(FRAME),
         req.input::<SegmentationResult>(SEGMENTATION),
     ) else {
         let reason = "paired inputs frame / segmentation missing";
         log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
-        req.failed(reason);
-        return;
+        return Err(reason.to_string());
     };
-    match process_request(&frame, &seg, params) {
-        Ok(out) => {
-            let detail = skipped_detail(&out.skipped);
-            if !detail.is_empty() {
-                log::warn!("request '{request_id}': {detail}");
-            }
-            match output.publish(out.array) {
-                Ok(()) => req.done_with(&detail),
-                Err(e) => {
-                    let reason = format!("output/geometry: publish failed: {e}");
-                    log::error!("request '{request_id}': {reason}");
-                    req.failed(&reason);
-                }
-            }
-        }
-        Err(e) => {
-            let reason = e.to_string();
-            log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
-            req.failed(&reason);
-        }
+    let out = process_request(&frame, &seg, params).map_err(|e| {
+        let reason = e.to_string();
+        log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
+        reason
+    })?;
+    let detail = skipped_detail(&out.skipped);
+    if !detail.is_empty() {
+        log::warn!("request '{request_id}': {detail}");
     }
+    output.publish(out.array).map_err(|e| {
+        let reason = format!("output/geometry: publish failed: {e}");
+        log::error!("request '{request_id}': {reason}");
+        reason
+    })?;
+    Ok(detail)
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -143,22 +149,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Every handle stays alive until spin returns: rclrs undeclares a
     // parameter when its handle is dropped.
-    let frame_topic = topics::input(&node, "frame")?;
-    let seg_topic = topics::input(&node, "segmentation")?;
-    let geometry_topic = topics::output(&node, "geometry")?;
-    let frame_qos = qos::input(&node, "frame")?;
-    let seg_qos = qos::input(&node, "segmentation")?;
-    let geometry_qos = qos::output(&node, "geometry")?;
+    let frame_topic = topics::input(&node, FRAME)?;
+    let seg_topic = topics::input(&node, SEGMENTATION)?;
+    let geometry_topic = topics::output(&node, GEOMETRY)?;
+    let frame_qos = qos::input(&node, FRAME)?;
+    let seg_qos = qos::input(&node, SEGMENTATION)?;
+    let geometry_qos = qos::output(&node, GEOMETRY)?;
     let core = declare_core_params(&node)?;
     // scheduler.* parameters; StepCommand / StepStatus / Wiring endpoints.
     let step = StepNode::new(&node)?;
 
-    let output = Arc::new(step.output::<ObjectGeometryArray>(
+    let output = step.output::<ObjectGeometryArray>(
         GEOMETRY,
         geometry_topic.as_str(),
         geometry_qos.profile(),
-    )?);
-    // Kept by the package until a ONCE for their request_id comes.
+    )?;
+    // Paired by request_id and kept by the package (scheduler.input_buffer)
+    // until a ONCE for that request_id comes; no per-message callback.
     step.paired_input::<Frame, _, _>(
         FRAME,
         frame_topic.as_str(),

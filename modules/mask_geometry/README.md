@@ -59,8 +59,9 @@ port 與 `module.toml` 一致；實際 topic 名稱由參數 `topics.<input|outp
 
 - `frame`、`segmentation` 是 paired input：套件以 `header.request_id` 配對，到達順序不拘，保留最近 `scheduler.input_buffer` 個 request_id 的輸入。
 - 只在收到自己步驟（`scheduler.step`）的 ONCE `StepCommand` 且兩個輸入都到齊時處理；沒有指令的資料不處理。STARTED 由套件發出。
-- 處理成功：發一則 `ObjectGeometryArray`，回報 DONE；有物體被跳過時 DONE 的 detail 是跳過清單（例 `skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)`），並以 WARN 記錄。
-- 沒有 instance、全部物體被跳過或 frame 本身不能用：回報 FAILED（detail 為原因），不發資料，並以 ERROR 記錄 request_id、`output/geometry` 與原因。
+- 處理成功：發一則 `ObjectGeometryArray`，回報 DONE；沒有物體被跳過時 detail 為空字串，有物體被跳過時 detail 是跳過清單（例 `skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)`），並以 WARN 記錄。
+- 處理失敗：回報 FAILED（detail 為原因），不發資料，並以 ERROR 記錄 request_id 與原因；原因見〈失敗規則〉。
+- ONCE 先到、輸入還沒到齊時，由套件等候輸入（逾時處理依 pipeline_scheduler 的契約）。
 - 不支援 CONTINUOUS（未註冊 `on_continuous`）。
 - `scheduler.wiring.enabled` 為 true 時，套件依排程器的接線公告改變 port 的 topic。
 
@@ -83,12 +84,20 @@ port 與 `module.toml` 一致；實際 topic 名稱由參數 `topics.<input|outp
 
 一個 request 裡：
 
-- **跳過單一物體**（不放進陣列，其他物體照樣輸出）：mask 不是 `mono8`（訊息引用 encoding）、mask 與深度影像尺寸不同（訊息寫出兩個尺寸）、mask 內沒有任何有效深度點。被跳過的物體以 WARN 記錄，之後會成為 DONE 的 `StepStatus.detail`，格式：`skipped 2 objects: <prompt_name>/<instance_id>: <原因>; ...`。
-- **整個 request FAILED**（不發訊息，以 ERROR 記錄原因；之後成為 FAILED 的 `StepStatus.detail`）：
+- **跳過單一物體**（不放進陣列，其他物體照樣輸出）：mask 不是 `mono8`（訊息引用 encoding）、mask 與深度影像尺寸不同（訊息寫出兩個尺寸）、mask 內沒有任何有效深度點。被跳過的物體以 WARN 記錄，並成為 DONE 的 `StepStatus.detail`（沒有跳過時 detail 為空字串），格式：
+
+  ```text
+  skipped 1 object: <prompt_name>/<instance_id>: <原因>
+  skipped 2 objects: <prompt_name>/<instance_id>: <原因>; <prompt_name>/<instance_id>: <原因>
+  ```
+
+- **整個 request FAILED**（不發訊息，以 ERROR 記錄 request_id 與原因；原因即 FAILED 的 `StepStatus.detail`）：
   - `SegmentationResult` 沒有任何 instance；
   - 每個物體都被跳過（列出每一個 `<prompt_name>/<instance_id>`）；
   - `Frame` 與 `SegmentationResult` 的 request_id 不同（node 內的配對不會發生，純函式仍檢查）；
-  - 影格層級的輸入錯誤：深度 encoding 不支援、內參不合法（訊息指出欄位，例如 `fx`）。
+  - 影格層級的輸入錯誤：深度 encoding 不支援、內參不合法（訊息指出欄位，例如 `fx`）；
+  - 處理時拿不到配對好的兩個輸入（`paired inputs frame / segmentation missing`）；
+  - 發布 `output/geometry` 失敗（`output/geometry: publish failed: <錯誤>`）。
 - 單筆資料失敗不會讓 node 結束；log 依呼叫位置限流（同一位置每秒最多一筆）。
 - 啟動失敗（參數缺值、型別或值不合法、無法建立 endpoint）：log 指出參數名稱，以非 0 結束碼結束。
 
@@ -227,4 +236,9 @@ CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Doc
 - 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
 - 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、`module.toml` 與參數檔 port 一致、log 等級與限流。
 - node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、他步驟指令與無指令資料不處理、接線公告開關）。
+
+## 依賴與待辦
+
+- 排程器整合依賴 pipeline_scheduler **`v0.1.1`**（git tag 釘住）：`pipeline_scheduler_step`（`ros/Cargo.toml` 的依賴）、`pipeline_scheduler_contract`（測試用，以排程器自己的解析器檢查 `module.toml`）與 ROS 訊息套件 `pipeline_scheduler_msgs`（`Dockerfile` 在 `devel-base` 以 colcon 建置到 `/opt/pipeline_scheduler_msgs`，`script/in_env.sh` source）。升級時三處的 tag 一起改。
+- **待辦**：[ros_node-rs#9](https://github.com/ycpss91255-lab/ros_node-rs/issues/9)（`interfaces.repos`）合併後，`vision_interfaces` 與 `pipeline_scheduler_msgs` 改由 `interfaces.repos` 宣告並安裝，移除 `Dockerfile` 裡兩段手動 `git clone`＋`colcon build`，以及 `script/in_env.sh` 對應的 source。
 

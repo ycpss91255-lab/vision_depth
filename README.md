@@ -22,7 +22,7 @@ vision 系統的**深度模組集合**。輸入是 mask 加上深度影像，輸
 
 | 模組 | 用途 | 狀態 |
 |---|---|---|
-| [`modules/mask_geometry`](modules/mask_geometry/README.md) | mask ＋深度＋內參 → 點雲、中心點、擬合平面（#1） | 純 Rust 核心與 ROS 2 node（`mask_geometry_ros`：參數檔＋schema、launch、`module.toml`、就緒檢查）已完成並有測試（`just test`）；排程器整合（`StepCommand`／`StepStatus`／接線公告）等 pipeline_scheduler#2 |
+| [`modules/mask_geometry`](modules/mask_geometry/README.md) | mask ＋深度＋內參 → 點雲、中心點、擬合平面（#1） | 純 Rust 核心與 ROS 2 node（`mask_geometry_ros`：參數檔＋schema、launch、`module.toml`、就緒檢查）已完成並有測試（`just test`）；由 pipeline_scheduler 指揮（`StepCommand`／`StepStatus`／接線公告，依賴 pipeline_scheduler `v0.1.1`） |
 
 ## 測試與 CI
 
