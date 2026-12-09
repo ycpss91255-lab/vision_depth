@@ -14,7 +14,7 @@
 | `module.toml` | 給 pipeline_scheduler 的輸入輸出宣告 |
 | `Dockerfile`、`justfile` | 測試映像與 `just test`／`just lint` |
 
-排程器整合（`StepCommand`／`StepStatus`／接線公告）還沒接，見〈目前未完成〉。
+由排程器指揮（`StepCommand`／`StepStatus`／接線公告，pipeline_scheduler `v0.1.1`），見〈配對與排程器整合〉。
 
 ## ROS 介面
 
@@ -53,11 +53,16 @@ port 與 `module.toml` 一致；實際 topic 名稱由參數 `topics.<input|outp
 | `Frame.camera_info.k` | `fx = k[0]`、`cx = k[2]`、`fy = k[4]`、`cy = k[5]`；只用內參（D28），範圍檢查由核心做 |
 | `Instance.mask` | `mono8`，非 0 = 物體像素；必須與深度影像同尺寸 |
 
-### 配對
+### 配對與排程器整合
 
-- `Frame` 與 `SegmentationResult` 以 `header.request_id` 配對，到達順序不拘。
-- 每一邊最多暫存 `pairing.max_pending` 則還沒配到的訊息；滿了就丟掉該邊最舊的一則，並以 WARN 記錄是哪一邊、哪個 request_id。
-- 配到後立即處理，一個 request 發一則 `ObjectGeometryArray`。
+本 node 是排程器的一個步驟（pipeline_scheduler `v0.1.1` 的整合套件 `pipeline_scheduler_step`，`StepNode`）：
+
+- `frame`、`segmentation` 是 paired input：套件以 `header.request_id` 配對，到達順序不拘，保留最近 `scheduler.input_buffer` 個 request_id 的輸入。
+- 只在收到自己步驟（`scheduler.step`）的 ONCE `StepCommand` 且兩個輸入都到齊時處理；沒有指令的資料不處理。STARTED 由套件發出。
+- 處理成功：發一則 `ObjectGeometryArray`，回報 DONE；有物體被跳過時 DONE 的 detail 是跳過清單（例 `skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)`），並以 WARN 記錄。
+- 沒有 instance、全部物體被跳過或 frame 本身不能用：回報 FAILED（detail 為原因），不發資料，並以 ERROR 記錄 request_id、`output/geometry` 與原因。
+- 不支援 CONTINUOUS（未註冊 `on_continuous`）。
+- `scheduler.wiring.enabled` 為 true 時，套件依排程器的接線公告改變 port 的 topic。
 
 ### 輸出 `ObjectGeometryArray`
 
@@ -178,7 +183,10 @@ y = (v - cy) · z / fy
 | `qos.<input\|output>.<port>.durability` | string | `volatile` | `volatile`／`transient_local` | |
 | `qos.<input\|output>.<port>.history` | string | `keep_last` | `keep_last`／`keep_all` | |
 | `qos.<input\|output>.<port>.depth` | integer | `10` | `>= 1` | `keep_last` 的深度 |
-| `pairing.max_pending` | integer | `8` | `>= 1` | 每一邊暫存的未配對訊息數，見〈配對〉 |
+| `scheduler.step` | string | `mask_geometry` | 非空 | 本 node 回應的步驟名稱（部署參數檔覆蓋） |
+| `scheduler.node` | string | `/pipeline_scheduler` | 絕對 node 名稱 | 排程器 node；端點為 `<node>/step_command`、`/step_status`、`/wiring` |
+| `scheduler.wiring.enabled` | bool | `true` | | 是否套用接線公告 |
+| `scheduler.input_buffer` | integer | `8` | `>= 1` | 保留配對輸入的 request_id 數，見〈配對與排程器整合〉 |
 
 核心層對應的型別：`min_plane_points`、`ransac_max_iterations` 為 `usize`，`ransac_seed` 為 `u64`，`centroid_source` 為 `CentroidSource::{AllValid, PlaneInliers}`；ROS 外層（`mask_geometry_ros::params::core_params`）負責轉換並拒絕負數與未知字串。
 
@@ -205,7 +213,7 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 ## 測試
 
-在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、PyYAML／jsonschema、bats）：
+在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.1.1`、PyYAML／jsonschema、bats）：
 
 ```sh
 just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 node 級測試
@@ -217,9 +225,6 @@ just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Dockerfile（amd64、arm64），必要 check `gate` 再跑 repo 根目錄的 `just test`（含本模組的 `just test`）與 `just lint`（含本模組的 `just lint`）。詳見 [repo README〈測試與 CI〉](../../README.md#測試與-ci)。
 
 - 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
-- 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、配對、`module.toml` 與參數檔 port 一致、log 等級與限流。
-- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔。
+- 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、`module.toml` 與參數檔 port 一致、log 等級與限流。
+- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、他步驟指令與無指令資料不處理、接線公告開關）。
 
-## 目前未完成
-
-- **排程器整合**：訂閱 `StepCommand`、發布 `StepStatus`（DONE 時 detail 為跳過清單、FAILED 時為失敗原因）、套用接線公告（執行中改 port → topic 對應），等 [pipeline_scheduler#2](https://github.com/ycpss91255-lab/pipeline_scheduler/issues/2) 第二刀。`ros/src/main.rs` 以 `scheduler hook` 註解標出掛點；目前每個配對到的 request 都直接處理。

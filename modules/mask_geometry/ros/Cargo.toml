@@ -11,6 +11,9 @@ publish.workspace = true
 libc.workspace = true
 log.workspace = true
 mask_geometry_core.workspace = true
+# StepCommand / StepStatus / Wiring and request_id pairing (StepNode);
+# needs pipeline_scheduler_msgs in the sourced ROS install (Dockerfile).
+pipeline_scheduler_step = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.1.1" }
 rclrs.workspace = true
 ros-env.workspace = true
 

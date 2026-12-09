@@ -172,17 +172,43 @@
           ],
           "description": "Points the centroid is computed from."
         },
-        "pairing": {
+        "scheduler": {
           "type": "object",
           "properties": {
-            "max_pending": {
+            "step": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Step name this node answers to (StepCommand.step)."
+            },
+            "node": {
+              "type": "string",
+              "pattern": "^(/[A-Za-z_][A-Za-z0-9_]*)+$",
+              "description": "Absolute name of the scheduler node; its topics are <node>/step_command, /step_status, /wiring."
+            },
+            "wiring": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Apply Wiring announcements (layer 4)."
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "additionalProperties": false
+            },
+            "input_buffer": {
               "type": "integer",
               "minimum": 1,
-              "description": "Unmatched messages kept per side; the oldest is dropped when full."
+              "description": "Request_ids whose paired inputs are kept."
             }
           },
           "required": [
-            "max_pending"
+            "step",
+            "node",
+            "wiring",
+            "input_buffer"
           ],
           "additionalProperties": false
         }
@@ -199,7 +225,7 @@
         "ransac_seed",
         "min_inlier_ratio",
         "centroid_source",
-        "pairing"
+        "scheduler"
       ],
       "additionalProperties": false
     }

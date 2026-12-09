@@ -493,6 +493,7 @@ dependencies = [
  "log",
  "mask_geometry_core",
  "pipeline_scheduler_contract",
+ "pipeline_scheduler_step",
  "rclrs",
  "ros-env",
  "serde_yaml",
@@ -536,6 +537,15 @@ dependencies = [
  "serde",
  "thiserror",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "pipeline_scheduler_step"
+version = "0.1.0"
+source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?tag=v0.1.1#bf204e5fc8f4dee7812587b9a2069679ab2cc7f4"
+dependencies = [
+ "rclrs",
+ "ros-env",
 ]
 
 [[package]]

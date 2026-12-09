@@ -45,8 +45,15 @@
     # Centroid of all valid points (all_valid) or of the plane inliers
     # (plane_inliers; falls back to all_valid without a plane).
     centroid_source: all_valid
-    pairing:
-      # Unmatched Frame / SegmentationResult messages kept per side, waiting
-      # for the other half of their request_id; when full the oldest is
-      # dropped with a warning.
-      max_pending: 8
+    # Scheduler integration (pipeline_scheduler_step; contract §4, §5).
+    # A deployment param file sets step / node for its pipeline.
+    scheduler:
+      # Step name this node answers to (StepCommand.step).
+      step: mask_geometry
+      # Scheduler node; endpoints <node>/step_command, /step_status, /wiring.
+      node: /pipeline_scheduler
+      wiring:
+        # Apply the scheduler's Wiring announcements (layer 4).
+        enabled: true
+      # Request_ids whose inputs (frame, segmentation) are kept for pairing.
+      input_buffer: 8
