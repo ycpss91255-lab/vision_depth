@@ -1,16 +1,32 @@
 #!/usr/bin/env bats
-# End to end: the launched node pairs a Frame and a SegmentationResult by
-# request_id and publishes one ObjectGeometryArray (issue #1 第一刀 through
-# ROS). Client: test/bats/e2e_client.py (rclpy).
+# End to end under the scheduler (pipeline_scheduler v0.1.1 doc/contract.md
+# §1.2-1.5, §4, §5): the launched node runs as step `depth` of a scheduler
+# /sched_t/pipeline_scheduler (deployment param file). test/bats/e2e_client.py
+# plays the scheduler: it sends StepCommand ONCE, records StepStatus, and
+# sends the request's Frame + SegmentationResult itself.
 #
-#   - Wall at 1.5 m facing the camera (16UC1 1500 mm, fx = fy = 500,
-#     principal point at the image centre), a 4x4 instance mask centred on
-#     it: one geometry, prompt_name A, instance_id 7, 16 points, centroid
-#     (0, 0, 1.5), plane coef (0, 0, -1, 1.5) (normal toward the camera).
-#   - Only invalid depth (0 mm): the request FAILS, no message is published
-#     (nothing within 5 s), and the node log has a record with FAILED, the
-#     request_id and the port output/geometry (doc/node-spec.md 錯誤處理:
-#     a failure log names the port and the reason).
+#   - ONCE, wall at 1.5 m (fx = fy = 500, principal point at the centre),
+#     a 4x4 instance 7: STARTED then DONE (detail empty), and one
+#     ObjectGeometryArray: prompt_name A, instance_id 7, 16 points,
+#     centroid (0, 0, 1.5), plane coef (0, 0, -1, 1.5). Same when the
+#     command arrives before the data (the package pairs by request_id).
+#   - Only invalid depth: STARTED then FAILED, detail lists A/7 and the
+#     reason; no ObjectGeometryArray; the node log names request_id, FAILED
+#     and the port output/geometry.
+#   - One object skipped: DONE, an array holding instance 7 only, and a
+#     node log line with the request_id and
+#     "skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)".
+#     The same text is DONE's detail (StepRequest::done_with, v0.1.1).
+#   - No instance: FAILED, detail mentions "no instance"; no array.
+#   - A command for another step: ignored (no StepStatus, no array).
+#   - Data without a command: no array (the node only works when commanded).
+#   - scheduler.wiring.enabled: true -> a Wiring entry for (depth, geometry)
+#     moves the output to the announced topic; false -> ignored.
+# Replaces the earlier e2e test where data alone produced an output.
+
+SCHED=/sched_t/pipeline_scheduler
+STEP=depth
+SKIP_DETAIL='skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)'
 
 setup_file() {
   load test_helper
@@ -28,24 +44,57 @@ teardown() {
   node_teardown
 }
 
-# client <request_id> <valid|invalid> <timeout s>: sets RESULT (JSON).
+# deploy_params <wiring enabled>: deployment param file -> stdout path.
+deploy_params() {
+  local f="${BATS_TEST_TMPDIR}/deploy.param.yaml"
+  cat >"${f}" <<YAML
+/**:
+  ros__parameters:
+    scheduler:
+      step: ${STEP}
+      node: ${SCHED}
+      wiring:
+        enabled: ${1:-true}
+YAML
+  echo "${f}"
+}
+
+start_step_node() {
+  start_launch "deploy_param_file:=$(deploy_params "${1:-true}")"
+}
+
+# client <cmd step> <request_id> <scenario> <order> <wait s>: sets RESULT.
 client() {
-  run timeout --kill-after=5 60 python3 "${CLIENT}" "${NODE}" "$@"
+  run timeout --kill-after=5 90 python3 "${CLIENT}" run "${NODE}" "${SCHED}" "$@"
   echo "client $*: exit=${status}"
   echo "${output}"
   [ "${status}" -eq 0 ]
   RESULT="$(tail -n 1 <<<"${output}")"
 }
 
-@test "e2e: wall at 1.5 m -> one geometry with the expected centroid, plane and ids" {
-  start_launch
-  client e2e-ok-1 valid 15
-  python3 - "${RESULT}" <<'PY'
-import json, math, sys
+# check <python expression over r = RESULT>; r["statuses"], r["arrays"].
+check() {
+  python3 - "${RESULT}" "$1" <<'PY'
+import json, sys
 r = json.loads(sys.argv[1])
-assert r["received"], "no ObjectGeometryArray received"
-assert r["request_id"] == "e2e-ok-1", r["request_id"]
-gs = r["geometries"]
+STARTED, DONE, FAILED = 1, 2, 3
+def states(rid):
+    return [s["state"] for s in r["statuses"] if s["request_id"] == rid]
+def detail(rid, state):
+    return [s["detail"] for s in r["statuses"] if s["request_id"] == rid and s["state"] == state]
+ok = eval(sys.argv[2])
+if not ok:
+    sys.exit("check failed: %s\nresult: %s" % (sys.argv[2], json.dumps(r, indent=1)))
+PY
+}
+
+geometry_is_wall() {
+  python3 - "${RESULT}" "$1" <<'PY'
+import json, sys
+r = json.loads(sys.argv[1])
+arrays = [a for a in r["arrays"] if a["request_id"] == sys.argv[2]]
+assert len(arrays) == 1, "want one ObjectGeometryArray for %s, got %s" % (sys.argv[2], r["arrays"])
+gs = arrays[0]["geometries"]
 assert len(gs) == 1, gs
 g = gs[0]
 assert (g["prompt_name"], g["instance_id"]) == ("A", 7), g
@@ -57,14 +106,90 @@ for got, want in zip(g["coef"], [0.0, 0.0, -1.0, 1.5]):
 PY
 }
 
-@test "e2e: only invalid depth -> no message, and a FAILED log naming request_id and port" {
-  start_launch
-  client e2e-bad-1 invalid 5
-  python3 -c 'import json,sys; r=json.loads(sys.argv[1]); assert not r["received"], r' "${RESULT}"
+@test "ONCE, data first: STARTED -> DONE (empty detail) and the expected geometry" {
+  start_step_node
+  client "${STEP}" r-ok-1 valid data-first 5
+  check 'states("r-ok-1") == [STARTED, DONE]'
+  check 'detail("r-ok-1", DONE) == [""]'
+  check 'all(s["step"] == "depth" for s in r["statuses"])'
+  geometry_is_wall r-ok-1
+}
+
+@test "ONCE, command before data: still paired by request_id, DONE and the geometry" {
+  start_step_node
+  client "${STEP}" r-ok-2 valid cmd-first 5
+  check 'states("r-ok-2") == [STARTED, DONE]'
+  geometry_is_wall r-ok-2
+}
+
+@test "only invalid depth: STARTED -> FAILED with the reason, no array, FAILED log with port" {
+  start_step_node
+  client "${STEP}" r-bad-1 invalid data-first 5
+  check 'states("r-bad-1") == [STARTED, FAILED]'
+  check '"A/7" in detail("r-bad-1", FAILED)[0] and "no valid depth" in detail("r-bad-1", FAILED)[0]'
+  check 'r["arrays"] == []'
   local line
-  line="$(grep 'FAILED' "${NODE_LOG}" | grep 'e2e-bad-1' || true)"
-  echo "FAILED record: [${line}]"
+  line="$(grep 'FAILED' "${NODE_LOG}" | grep 'r-bad-1' || true)"
+  echo "FAILED log: [${line}]"
   [ -n "${line}" ] || { dump_node_log; false; }
-  grep -q 'output/geometry' <<<"${line}" || { echo "the FAILED record does not name the port output/geometry"; false; }
-  grep -q 'no valid depth' <<<"${line}" || { echo "the FAILED record does not give the reason"; false; }
+  grep -q 'output/geometry' <<<"${line}"
+}
+
+@test "one object skipped: DONE, detail lists it, the array holds the other" {
+  start_step_node
+  client "${STEP}" r-part-1 partial data-first 5
+  check 'states("r-part-1") == [STARTED, DONE]'
+  check "detail(\"r-part-1\", DONE) == [\"${SKIP_DETAIL}\"]"
+  check '[g["instance_id"] for a in r["arrays"] for g in a["geometries"]] == [7]'
+}
+
+@test "one object skipped (no detail needed): DONE, the array holds the other, the log lists the skipped one" {
+  start_step_node
+  client "${STEP}" r-part-2 partial data-first 5
+  check 'states("r-part-2") == [STARTED, DONE]'
+  check '[g["instance_id"] for a in r["arrays"] for g in a["geometries"]] == [7]'
+  local line
+  line="$(grep -F 'r-part-2' "${NODE_LOG}" | grep -F "${SKIP_DETAIL}" || true)"
+  echo "skip log: [${line}]"
+  [ -n "${line}" ] || { dump_node_log; false; }
+}
+
+@test "no instance: FAILED (no instance), no array" {
+  start_step_node
+  client "${STEP}" r-empty-1 empty data-first 5
+  check 'states("r-empty-1") == [STARTED, FAILED]'
+  check '"no instance" in detail("r-empty-1", FAILED)[0]'
+  check 'r["arrays"] == []'
+}
+
+@test "a command for another step is ignored: no status, no array" {
+  start_step_node
+  client other_step r-other-1 valid data-first 5
+  check 'r["statuses"] == []'
+  check 'r["arrays"] == []'
+}
+
+@test "data without a command: no array" {
+  start_step_node
+  client "${STEP}" r-nocmd-1 valid data-only 5
+  check 'r["statuses"] == []'
+  check 'r["arrays"] == []'
+}
+
+@test "scheduler.wiring.enabled true: a Wiring entry moves output geometry" {
+  start_step_node true
+  wait_for_endpoints 4 2
+  run timeout --kill-after=5 60 python3 "${CLIENT}" wiring "${NODE}" "${SCHED}" "${STEP}" geometry /wired_t/geometry 15
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(tail -n 1 <<<"${output}")" = '{"rewired": true}' ]
+}
+
+@test "scheduler.wiring.enabled false: the Wiring entry is ignored" {
+  start_step_node false
+  wait_for_endpoints 4 2
+  run timeout --kill-after=5 60 python3 "${CLIENT}" wiring "${NODE}" "${SCHED}" "${STEP}" geometry /wired_t/geometry 8
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ "$(tail -n 1 <<<"${output}")" = '{"rewired": false}' ]
 }

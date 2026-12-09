@@ -25,6 +25,8 @@ MG_PLANTED_CONFIG=(config/shell/x config/shell/extra.param.yaml config/notes.txt
 source /opt/ros/humble/setup.bash
 # shellcheck disable=SC1091
 source /opt/vision_interfaces/install/setup.bash
+# shellcheck disable=SC1091
+source /opt/pipeline_scheduler_msgs/install/setup.bash
 
 # colcon build a copy of the module once per container run (the package
 # and what it depends on); records exit status and log.

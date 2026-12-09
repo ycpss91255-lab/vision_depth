@@ -1,28 +1,28 @@
-//! Node `mask_geometry`: pairs `~/input/frame` (vision_interfaces/Frame)
-//! with `~/input/segmentation` (vision_interfaces/SegmentationResult) by
-//! request_id, computes each object's geometry with mask_geometry_core and
-//! publishes `~/output/geometry` (vision_interfaces/ObjectGeometryArray).
-//! Topic names, QoS and every core parameter are mandatory parameters:
-//! their values come from config/mask_geometry.param.yaml (or a later
-//! layer), never from code.
-//!
-//! Scheduler integration (pipeline_scheduler_msgs StepCommand / StepStatus
-//! and the wiring announcement) is not wired yet: the hook points are
-//! marked "scheduler hook" below.
+//! Node `mask_geometry`, a step of the pipeline scheduler
+//! (pipeline_scheduler_step::ros::StepNode): `~/input/frame`
+//! (vision_interfaces/Frame) and `~/input/segmentation`
+//! (vision_interfaces/SegmentationResult) are paired by request_id; on a
+//! ONCE StepCommand for its step (parameter scheduler.step) the node
+//! computes each object's geometry with mask_geometry_core, publishes
+//! `~/output/geometry` (vision_interfaces/ObjectGeometryArray) and reports
+//! DONE (detail: the skipped objects, if any) or FAILED (no data
+//! published). Data without a command is not processed.
+//! Topic names, QoS, the core and the scheduler.* parameters are mandatory
+//! parameters: their values come from config/mask_geometry.param.yaml (or a
+//! later layer), never from code.
 
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use mask_geometry_core::Params;
-use mask_geometry_ros::pairing::Pairer;
 use mask_geometry_ros::params::{cli_param_args, core_params, ParamValues};
 use mask_geometry_ros::rclrs::*;
 use mask_geometry_ros::request::{process_request, skipped_detail};
 use mask_geometry_ros::{logging, qos, ready, shutdown, topics};
+use pipeline_scheduler_step::ros::{OutputPort, StepNode, StepRequest};
 use ros_env::vision_interfaces::msg::{Frame, ObjectGeometryArray, SegmentationResult};
 
 const NODE_NAME: &str = "mask_geometry";
-const MAX_PENDING_PARAM: &str = "pairing.max_pending";
 
 fn main() -> ExitCode {
     match run() {
@@ -90,77 +90,51 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
     })
 }
 
-/// `pairing.max_pending` as a queue length (>= 1), plus its handle.
-fn declare_max_pending(node: &Node) -> Result<(usize, MandatoryParameter<i64>), String> {
-    let param = mandatory::<i64>(node, MAX_PENDING_PARAM)?;
-    let value = param.get();
-    let max_pending = usize::try_from(value)
-        .ok()
-        .filter(|n| *n >= 1)
-        .ok_or_else(|| {
-            format!(
-                "parameter '{MAX_PENDING_PARAM}': invalid value {value} (expected an integer >= 1)"
-            )
-        })?;
-    Ok((max_pending, param))
+/// Port names (module.toml; also the `<port>` of topics.* and qos.*).
+const FRAME: &str = "frame";
+const SEGMENTATION: &str = "segmentation";
+const GEOMETRY: &str = "geometry";
+
+/// One ONCE request: its paired inputs -> the array on output/geometry,
+/// then DONE (with the skipped objects as detail) or FAILED.
+fn handle(req: StepRequest, params: &Params, output: &OutputPort<ObjectGeometryArray>) {
+    match process(&req, params, output) {
+        Ok(detail) => req.done_with(&detail),
+        Err(reason) => req.failed(&reason),
+    }
 }
 
-/// What both subscriptions share: pair the two halves of a request, then
-/// process and publish it.
-struct Pipeline {
-    pairer: Mutex<Pairer>,
-    params: Params,
-    publisher: Publisher<ObjectGeometryArray>,
-}
-
-impl Pipeline {
-    fn on_frame(&self, frame: Frame) {
-        let pair = self.pairer().push_frame(frame);
-        self.on_pair(pair);
+/// Processes and publishes one request: `Ok(DONE detail)` or
+/// `Err(FAILED reason)`, each logged here with the request_id.
+fn process(
+    req: &StepRequest,
+    params: &Params,
+    output: &OutputPort<ObjectGeometryArray>,
+) -> Result<String, String> {
+    let request_id = req.request_id();
+    let (Some(frame), Some(seg)) = (
+        req.input::<Frame>(FRAME),
+        req.input::<SegmentationResult>(SEGMENTATION),
+    ) else {
+        let reason = "paired inputs frame / segmentation missing";
+        log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
+        return Err(reason.to_string());
+    };
+    let out = process_request(&frame, &seg, params).map_err(|e| {
+        let reason = e.to_string();
+        log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
+        reason
+    })?;
+    let detail = skipped_detail(&out.skipped);
+    if !detail.is_empty() {
+        log::warn!("request '{request_id}': {detail}");
     }
-
-    fn on_segmentation(&self, seg: SegmentationResult) {
-        let pair = self.pairer().push_segmentation(seg);
-        self.on_pair(pair);
-    }
-
-    /// The pairer, also after a callback panicked while holding it.
-    fn pairer(&self) -> std::sync::MutexGuard<'_, Pairer> {
-        self.pairer.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn on_pair(&self, pair: Option<(Frame, SegmentationResult)>) {
-        if let Some((frame, seg)) = pair {
-            self.handle(&frame, &seg);
-        }
-    }
-
-    /// Processes one paired request and publishes its array.
-    fn handle(&self, frame: &Frame, seg: &SegmentationResult) {
-        let request_id = &seg.header.request_id;
-        // scheduler hook: process only when a StepCommand for this request and
-        // this node's step (parameter scheduler.step) was received.
-        match process_request(frame, seg, &self.params) {
-            Ok(out) => {
-                let detail = skipped_detail(&out.skipped);
-                if !detail.is_empty() {
-                    log::warn!("request '{request_id}': {detail}");
-                }
-                match self.publisher.publish(out.array) {
-                    // scheduler hook: StepStatus DONE, detail = `detail`.
-                    Ok(()) => {}
-                    // scheduler hook: StepStatus FAILED, detail = this text.
-                    Err(e) => {
-                        log::error!("request '{request_id}': output/geometry: publish failed: {e}")
-                    }
-                }
-            }
-            Err(e) => {
-                // scheduler hook: StepStatus FAILED, detail = e.to_string().
-                log::error!("request '{request_id}': output/geometry: FAILED: {e}");
-            }
-        }
-    }
+    output.publish(out.array).map_err(|e| {
+        let reason = format!("output/geometry: publish failed: {e}");
+        log::error!("request '{request_id}': {reason}");
+        reason
+    })?;
+    Ok(detail)
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -168,41 +142,46 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut executor = context.create_basic_executor();
     // `-p` beats both param files (repo < deployment < -p).
     let node = executor.create_node(NODE_NAME.arguments(cli_param_args(std::env::args())))?;
-    // `log` records (core, pairing, this file) go to the node's ROS logger.
+    // `log` records (core, this file) go to the node's ROS logger.
     logging::install(&node)?;
     // An old ready file goes now; a new one only once initialisation is done.
     let mut readiness = ready::Readiness::begin(&node)?;
 
     // Every handle stays alive until spin returns: rclrs undeclares a
     // parameter when its handle is dropped.
-    let frame_topic = topics::input(&node, "frame")?;
-    let seg_topic = topics::input(&node, "segmentation")?;
-    let geometry_topic = topics::output(&node, "geometry")?;
-    let frame_qos = qos::input(&node, "frame")?;
-    let seg_qos = qos::input(&node, "segmentation")?;
-    let geometry_qos = qos::output(&node, "geometry")?;
+    let frame_topic = topics::input(&node, FRAME)?;
+    let seg_topic = topics::input(&node, SEGMENTATION)?;
+    let geometry_topic = topics::output(&node, GEOMETRY)?;
+    let frame_qos = qos::input(&node, FRAME)?;
+    let seg_qos = qos::input(&node, SEGMENTATION)?;
+    let geometry_qos = qos::output(&node, GEOMETRY)?;
     let core = declare_core_params(&node)?;
-    let (max_pending, _max_pending_param) = declare_max_pending(&node)?;
+    // scheduler.* parameters; StepCommand / StepStatus / Wiring endpoints.
+    let step = StepNode::new(&node)?;
 
-    let pipeline = Arc::new(Pipeline {
-        pairer: Mutex::new(Pairer::new(max_pending)),
-        params: core.params.clone(),
-        publisher: node.create_publisher::<ObjectGeometryArray>(
-            geometry_topic.as_str().qos(geometry_qos.profile()),
-        )?,
-    });
-    let p = Arc::clone(&pipeline);
-    let _frame_sub = node.create_subscription(
-        frame_topic.as_str().qos(frame_qos.profile()),
-        move |msg: Frame| p.on_frame(msg),
+    let output = step.output::<ObjectGeometryArray>(
+        GEOMETRY,
+        geometry_topic.as_str(),
+        geometry_qos.profile(),
     )?;
-    let p = Arc::clone(&pipeline);
-    let _seg_sub = node.create_subscription(
-        seg_topic.as_str().qos(seg_qos.profile()),
-        move |msg: SegmentationResult| p.on_segmentation(msg),
+    // Paired by request_id and kept by the package (scheduler.input_buffer)
+    // until a ONCE for that request_id comes; no per-message callback.
+    step.paired_input::<Frame, _, _>(
+        FRAME,
+        frame_topic.as_str(),
+        frame_qos.profile(),
+        |m: &Frame| m.header.request_id.clone(),
+        |_| {},
     )?;
-    // scheduler hook: subscribe StepCommand, publish StepStatus, and apply
-    // the wiring announcement (pipeline_scheduler doc/contract.md §1, §4).
+    step.paired_input::<SegmentationResult, _, _>(
+        SEGMENTATION,
+        seg_topic.as_str(),
+        seg_qos.profile(),
+        |m: &SegmentationResult| m.header.request_id.clone(),
+        |_| {},
+    )?;
+    let params = core.params.clone();
+    step.on_command(move |req: StepRequest| handle(req, &params, &output));
 
     // SIGINT / SIGTERM halt the spin, so the ready file is deleted below.
     shutdown::halt_on_signals(executor.commands().clone())?;

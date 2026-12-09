@@ -56,3 +56,20 @@ YAML
   # The rest still comes from the repo param file.
   grep -qx '/t/mask_geometry/input/segmentation: vision_interfaces/msg/SegmentationResult' <<<"${SUBS}"
 }
+
+@test "-p beats the deployment param file: deploy /cam1/frame, -p /a -> /a" {
+  local deploy="${BATS_TEST_TMPDIR}/deploy.param.yaml"
+  cat >"${deploy}" <<'YAML'
+/**:
+  ros__parameters:
+    topics:
+      input:
+        frame: /cam1/frame
+YAML
+  # Layers as launch passes them (repo file, then deployment file), plus -p.
+  start_run --params-file "$(repo_params)" --params-file "${deploy}" -p topics.input.frame:=/a
+  wait_for_endpoints 2 1
+  echo "subs: ${SUBS}"
+  grep -qx '/a: vision_interfaces/msg/Frame' <<<"${SUBS}"
+  ! grep -q '^/cam1/frame:' <<<"${SUBS}"
+}
