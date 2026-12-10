@@ -82,5 +82,5 @@ worker 以模組目錄當 build context，repo 根目錄的 `.base/` 不在 cont
 
 1. 建立 `modules/<name>/`，帶完整的 node 和 `Dockerfile`：stage `devel`、`devel-test`（`FROM devel`）、`ARG TEST_TOOLS_IMAGE` 加 `FROM ${TEST_TOOLS_IMAGE}`，以 `ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base` 為基底；`runtime`／`runtime-test` 要嘛都有、要嘛都沒有。`COPY` 的來源（不含 `--from`）必須在模組目錄內。
 2. 在 `.github/workflows/main.yaml` 的 `build.strategy.matrix.module` 加上 `<name>`。`tests/ci/ci_workflow_test.py` 會比對這份清單和 `modules/*/Dockerfile`，漏加或多加都會失敗。
-3. 在根目錄 `justfile` 的 `test` 與 `lint` 各加一行呼叫 `modules/<name>/justfile`。**這一步目前沒有測試檢查**，漏了的話 `gate` 照樣會綠，但新模組的測試不會跑。
+3. 在 `modules/<name>/justfile` 必須提供 `test` 與 `lint` recipe，不必改根目錄 `justfile`：根目錄 `just test`／`just lint` 會逐一執行每個 `modules/*/justfile` 的同名 recipe，自動包含新模組。`tests/ci/ci_workflow_test.py` 會在暫存副本中加入一個探針模組檢查這件事，根目錄 recipe 若改成逐一列出模組名稱就會失敗。漏了 `modules/<name>/justfile` 目前沒有測試會發現。
 
