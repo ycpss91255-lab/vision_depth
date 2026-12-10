@@ -433,18 +433,38 @@ def docker_runs(path):
     return out
 
 
-def t_docker_run_network_none():
+NETWORK_NONE = r"(^|\s)--network(\s+|=)none(\s|$)"
+FETCH_ONLY = r"\s(\S*script/in_env\.sh\s+)?cargo\s+fetch\s+--locked\s*$"
+OFFLINE = r"(^|\s)(-e|--env)(\s+|=)[\"']?CARGO_NET_OFFLINE=true[\"']?(\s|$)"
+
+
+def justfile_runs():
     files = ["justfile"] + sorted(glob.glob("modules/*/justfile"))
-    errs = []
-    total = 0
-    for f in files:
-        for args in docker_runs(f):
-            total += 1
-            if not re.search(r"(^|\s)--network(\s+|=)none(\s|$)", args):
-                errs.append("%s: docker run %s" % (f, " ".join(args.split())[:60]))
-    if not total:
-        return False, "no docker run in %s" % files
-    return not errs, "docker run without --network none: %s" % "; ".join(errs)
+    runs = [(f, args) for f in files for args in docker_runs(f)]
+    if not runs:
+        raise ValueError("no docker run in %s" % files)
+    return runs
+
+
+def short(args):
+    return " ".join(args.split())[:60]
+
+
+def t_docker_run_network_none():
+    errs = ["%s: docker run %s" % (f, short(a)) for f, a in justfile_runs()
+            if not re.search(NETWORK_NONE, a) and not re.search(FETCH_ONLY, a)]
+    return not errs, "docker run without --network none (only a cargo fetch --locked run may skip it): %s" % (
+        "; ".join(errs))
+
+
+def t_offline_runs_cargo_offline():
+    runs = [(f, a) for f, a in justfile_runs()
+            if re.search(NETWORK_NONE, a) and re.search(r"(^|\s)\S*script/in_env\.sh(\s|$)", a)]
+    if not runs:
+        return False, "no docker run with --network none runs script/in_env.sh"
+    errs = ["%s: docker run %s" % (f, short(a)) for f, a in runs if not re.search(OFFLINE, a)]
+    return not errs, "--network none run of script/in_env.sh without CARGO_NET_OFFLINE=true: %s" % (
+        "; ".join(errs))
 
 
 CHECKS = [
@@ -466,7 +486,9 @@ CHECKS = [
     ("module Dockerfiles: devel, devel-test FROM devel, test-tools, runtime pair", t_stages),
     ("module Dockerfiles build on " + RUST_BASE, t_rust_base),
     ("module Dockerfiles: COPY sources exist in the module build context", t_copy_sources_in_context),
-    ("every docker run in the root and modules/*/justfile has --network none", t_docker_run_network_none),
+    ("every docker run in the root and modules/*/justfile has --network none, except a cargo fetch --locked run",
+     t_docker_run_network_none),
+    ("--network none runs of script/in_env.sh set CARGO_NET_OFFLINE=true", t_offline_runs_cargo_offline),
 ]
 
 if __name__ == "__main__":
