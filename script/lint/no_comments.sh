@@ -59,7 +59,7 @@ function report(text) {
 	found = 1
 }
 function shlike() { return mode == "sh" || mode == "just" || mode == "docker" }
-FNR == 1 { q = ""; hd = ""; lead = 1 }
+FNR == 1 { q = ""; hd = ""; lead = 1; first = 0 }
 {
 	line = $0
 	if (hd != "") {
@@ -68,6 +68,10 @@ FNR == 1 { q = ""; hd = ""; lead = 1 }
 		next
 	}
 	if (FNR == 1 && line ~ /^#!/) { lead = 2; next }
+	if (mode == "just" && q == "" && line ~ /[^ \t]/) {
+		if (line ~ /^[^ \t]/) first = 1
+		else if (first) { first = 0; if (line ~ /^[ \t]+#!/) next }
+	}
 	if (mode == "docker" && FNR == lead && line ~ /^#[ \t]*(syntax|escape|check)=/) { lead++; next }
 	n = length(line); i = 1; pend = ""
 	while (i <= n) {
