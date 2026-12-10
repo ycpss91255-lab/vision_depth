@@ -1,40 +1,3 @@
-//! One request: Frame + SegmentationResult -> ObjectGeometryArray plus the
-//! list of skipped objects (dep-lead / coordinator correction 2026-12-09:
-//! partial failure is not all-or-nothing).
-//!
-//! Interface under test (`mask_geometry_ros::request`):
-//!   `process_request(&Frame, &SegmentationResult, &Params)
-//!       -> Result<RequestOutput, RequestFailure>`
-//!   - `RequestOutput { array: ObjectGeometryArray, skipped: Vec<Skipped> }`
-//!   - `Skipped { prompt_name: String, instance_id: u32, reason: String }`;
-//!     `reason` is the core error's Display text; derives Debug, Clone,
-//!     PartialEq.
-//!   - array.header = the SegmentationResult's header; one geometry per
-//!     object that has a result, in instance order, prompt_name from the
-//!     SegmentationResult.
-//!   - An object is skipped (listed in `skipped`, not in the array; the
-//!     others are output as usual) when its mask holds no valid depth
-//!     (core NoValidDepth), its mask encoding is not mono8 (reason quotes
-//!     the encoding), or its mask size differs from the depth image (reason
-//!     gives both sizes) (dep-lead 2026-12-09).
-//!   - `Err(RequestFailure)` (no message; the step reports FAILED with the
-//!     failure's Display text as StepStatus.detail):
-//!       * no instance at all;
-//!       * every object skipped (the text lists each one, as
-//!         `<prompt_name>/<instance_id>`);
-//!       * Frame and SegmentationResult request_id differ (text quotes both);
-//!       * frame-level input errors: unsupported depth encoding (quoted),
-//!         invalid intrinsics (text names the field, e.g. fx).
-//!
-//! `skipped_detail(&[Skipped]) -> String`: the StepStatus.detail text for
-//! a DONE step with skipped objects:
-//!
-//! ```text
-//! ""                                                (none skipped)
-//! "skipped 1 object: A/0: <reason>"
-//! "skipped 2 objects: A/0: <reason>; B/4: <reason>"
-//! ```
-
 mod common;
 
 use common::{
@@ -43,7 +6,6 @@ use common::{
 use mask_geometry_ros::request::{process_request, skipped_detail, RequestOutput, Skipped};
 use ros_env::vision_interfaces::msg::{Frame, SegmentationResult};
 
-/// Wall at 1.5 m, but row v = 0 has no depth reading (0 mm).
 fn frame_top_row_invalid(request_id: &str) -> Frame {
     let mut mm = vec![1500u16; (W * H) as usize];
     for u in 0..W {
@@ -104,7 +66,6 @@ fn array_header_is_the_segmentation_header() {
 
 #[test]
 fn flat_wall_geometry_end_to_end() {
-    // 4 x 4 = 16 pixels on a wall at 1.5 m (16UC1 1500 mm).
     let seg = segmentation("r-1", "A", vec![instance(0, rect_mask(2, 6, 1, 5))]);
     let out = ok(&frame("r-1"), &seg);
     let g = &out.array.geometries[0];
@@ -129,7 +90,7 @@ fn object_without_valid_depth_is_skipped_others_are_output() {
         "r-1",
         "A",
         vec![
-            instance(0, rect_mask(0, 8, 0, 1)), // only row 0: no depth
+            instance(0, rect_mask(0, 8, 0, 1)),
             instance(4, rect_mask(2, 6, 2, 6)),
         ],
     );
@@ -274,7 +235,6 @@ fn mask_with_wrong_encoding_is_skipped_with_reason() {
 
 #[test]
 fn mask_with_wrong_size_is_skipped_with_reason() {
-    // 4 x 3 mask against the 8 x 6 depth image.
     let small = common::mask_mono8(4, 3, &[true; 12], 0);
     let seg = segmentation(
         "r-1",

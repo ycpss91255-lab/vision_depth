@@ -1,13 +1,3 @@
-//! One request: a paired Frame + SegmentationResult -> ObjectGeometryArray,
-//! plus the objects that were skipped.
-//!
-//! An object whose mask cannot be used (not mono8, size differs from the
-//! depth image, no valid depth inside it) is skipped and listed; the others
-//! are output as usual. The request fails (no message; the step reports
-//! FAILED with the failure's text) when there is no instance, every object
-//! was skipped, the request_ids differ, or the frame itself is unusable
-//! (depth encoding, intrinsics).
-
 use std::fmt;
 
 use mask_geometry_core::{compute, GeometryError, Params};
@@ -15,7 +5,6 @@ use ros_env::vision_interfaces::msg::{Frame, ObjectGeometryArray, SegmentationRe
 
 use crate::convert::{self, ConvertError};
 
-/// An object left out of the array, and why (`reason`: the error text).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skipped {
     pub prompt_name: String,
@@ -23,14 +12,12 @@ pub struct Skipped {
     pub reason: String,
 }
 
-/// The result of a request that is DONE.
 #[derive(Debug, Clone)]
 pub struct RequestOutput {
     pub array: ObjectGeometryArray,
     pub skipped: Vec<Skipped>,
 }
 
-/// Why a request is FAILED; `Display` is the StepStatus.detail text.
 #[derive(Debug, PartialEq)]
 pub enum RequestFailure {
     RequestIdMismatch { frame: String, segmentation: String },
@@ -62,7 +49,6 @@ impl fmt::Display for RequestFailure {
 
 impl std::error::Error for RequestFailure {}
 
-/// Process one paired request.
 pub fn process_request(
     frame: &Frame,
     seg: &SegmentationResult,
@@ -107,7 +93,6 @@ pub fn process_request(
                 | GeometryError::SizeMismatch { .. }
                 | GeometryError::DataLengthMismatch { .. }),
             ) => skipped.push(skip(e.to_string())),
-            // Parameters or intrinsics: the whole request is unusable.
             Err(e) => return Err(RequestFailure::Geometry(e)),
         }
     }
@@ -123,8 +108,6 @@ pub fn process_request(
     })
 }
 
-/// StepStatus.detail of a DONE step: "" when nothing was skipped, else
-/// "skipped <n> object(s): <prompt>/<id>: <reason>; ...".
 pub fn skipped_detail(skipped: &[Skipped]) -> String {
     match skipped.len() {
         0 => String::new(),

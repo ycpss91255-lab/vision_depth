@@ -1,16 +1,3 @@
-//! Instance.mask -> core `Mask`, and Frame.camera_info -> core `Intrinsics`
-//! (vision_interfaces v0.1.0: Instance.md, Frame.md).
-//!
-//! Interface under test (`mask_geometry_ros::convert`):
-//!   - `mask(&Image) -> Result<Mask, ConvertError>`: `mono8`; any non-zero
-//!     value = object pixel, 0 = background (dep-lead 2026-12-09; Instance.md
-//!     writes 255); rows read with `step`. Any
-//!     other encoding, a `step` smaller than a row or short `data`: `Err`
-//!     (Display quotes the encoding when that is the problem). Never panics.
-//!   - `intrinsics(&CameraInfo) -> Intrinsics`: from K (row-major 3x3,
-//!     fx 0 cx / 0 fy cy / 0 0 1): fx = k[0], fy = k[4], cx = k[2],
-//!     cy = k[5]. Range checks stay in the core (`InvalidIntrinsics`).
-
 mod common;
 
 use common::{camera_info, mask_mono8};
@@ -44,7 +31,6 @@ fn any_non_zero_value_is_in_the_mask() {
 #[test]
 fn mask_row_padding_is_skipped() {
     let on = [true, false, true, false, true, false];
-    // Padding bytes are 0x7F: they must not show up as pixels.
     let m = mask(&mask_mono8(3, 2, &on, 5)).expect("mono8 with padding");
     assert_eq!(m.data, on.to_vec());
 }

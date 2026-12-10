@@ -1,16 +1,3 @@
-//! Node `mask_geometry`, a step of the pipeline scheduler
-//! (pipeline_scheduler_step::ros::StepNode): `~/input/frame`
-//! (vision_interfaces/Frame) and `~/input/segmentation`
-//! (vision_interfaces/SegmentationResult) are paired by request_id; on a
-//! ONCE StepCommand for its step (parameter scheduler.step) the node
-//! computes each object's geometry with mask_geometry_core, publishes
-//! `~/output/geometry` (vision_interfaces/ObjectGeometryArray) and reports
-//! DONE (detail: the skipped objects, if any) or FAILED (no data
-//! published). Data without a command is not processed.
-//! Topic names, QoS, the core and the scheduler.* parameters are mandatory
-//! parameters: their values come from config/mask_geometry.param.yaml (or a
-//! later layer), never from code.
-
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -34,8 +21,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Declares the mandatory parameter `name`; the error names it. The handle
-/// is returned so it stays declared while the node runs.
 fn mandatory<T: ParameterVariant + 'static>(
     node: &Node,
     name: &str,
@@ -45,7 +30,6 @@ fn mandatory<T: ParameterVariant + 'static>(
         .map_err(|e| format!("parameter '{name}': {e}"))
 }
 
-/// The core parameters, plus their handles (kept declared while running).
 struct CoreParams {
     params: Params,
     _f64: [MandatoryParameter<f64>; 4],
@@ -90,13 +74,10 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
     })
 }
 
-/// Port names (module.toml; also the `<port>` of topics.* and qos.*).
 const FRAME: &str = "frame";
 const SEGMENTATION: &str = "segmentation";
 const GEOMETRY: &str = "geometry";
 
-/// One ONCE request: its paired inputs -> the array on output/geometry,
-/// then DONE (with the skipped objects as detail) or FAILED.
 fn handle(req: StepRequest, params: &Params, output: &OutputPort<ObjectGeometryArray>) {
     match process(&req, params, output) {
         Ok(detail) => req.done_with(&detail),
@@ -104,8 +85,6 @@ fn handle(req: StepRequest, params: &Params, output: &OutputPort<ObjectGeometryA
     }
 }
 
-/// Processes and publishes one request: `Ok(DONE detail)` or
-/// `Err(FAILED reason)`, each logged here with the request_id.
 fn process(
     req: &StepRequest,
     params: &Params,
@@ -140,15 +119,10 @@ fn process(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::default_from_env()?;
     let mut executor = context.create_basic_executor();
-    // `-p` beats both param files (repo < deployment < -p).
     let node = executor.create_node(NODE_NAME.arguments(cli_param_args(std::env::args())))?;
-    // `log` records (core, this file) go to the node's ROS logger.
     logging::install(&node)?;
-    // An old ready file goes now; a new one only once initialisation is done.
     let mut readiness = ready::Readiness::begin(&node)?;
 
-    // Every handle stays alive until spin returns: rclrs undeclares a
-    // parameter when its handle is dropped.
     let frame_topic = topics::input(&node, FRAME)?;
     let seg_topic = topics::input(&node, SEGMENTATION)?;
     let geometry_topic = topics::output(&node, GEOMETRY)?;
@@ -156,7 +130,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let seg_qos = qos::input(&node, SEGMENTATION)?;
     let geometry_qos = qos::output(&node, GEOMETRY)?;
     let core = declare_core_params(&node)?;
-    // scheduler.* parameters; StepCommand / StepStatus / Wiring endpoints.
     let step = StepNode::new(&node)?;
 
     let output = step.output::<ObjectGeometryArray>(
@@ -164,8 +137,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         geometry_topic.as_str(),
         geometry_qos.profile(),
     )?;
-    // Paired by request_id and kept by the package (scheduler.input_buffer)
-    // until a ONCE for that request_id comes; no per-message callback.
     step.paired_input::<Frame, _, _>(
         FRAME,
         frame_topic.as_str(),
@@ -183,7 +154,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let params = core.params.clone();
     step.on_command(move |req: StepRequest| handle(req, &params, &output));
 
-    // SIGINT / SIGTERM halt the spin, so the ready file is deleted below.
     shutdown::halt_on_signals(executor.commands().clone())?;
     readiness.ready()?;
 

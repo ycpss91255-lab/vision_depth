@@ -1,8 +1,3 @@
-//! Toolchain check: the vision_interfaces v0.1.0 Rust bindings are
-//! reachable as `ros_env::vision_interfaces` (image: Dockerfile) and carry
-//! the fields this node relies on. Passes as soon as the image is right,
-//! so a failure here is a toolchain problem, not missing node code.
-
 use ros_env::geometry_msgs::msg::Point;
 use ros_env::shape_msgs::msg::Plane;
 use ros_env::vision_interfaces::msg::{

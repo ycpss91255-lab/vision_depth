@@ -1,34 +1,7 @@
-//! Parameters of mask_geometry.
-//!
-//! [`core_params`] turns the merged parameter values into the core's
-//! [`Params`]; their defaults live only in config/mask_geometry.param.yaml.
-//!
-//! Parameter layers (doc/node-spec.md, "參數分層"): repo param file <
-//! deployment param file < `-p` at start.
-//!
-//! rcl alone does not give that order: with two `--params-file`, a value in
-//! the later file beats a `-p` given on the command line. So this module takes
-//! the `-p` rules of the command line and hands them to the node again as
-//! node-specific arguments (rclrs `NodeOptions::arguments`), which rank above
-//! every global argument, param files included. The rules are passed on
-//! verbatim: rcl parses them as it parses the original, so value types
-//! keep their usual meaning. A node-name prefix (`-p <node>:<name>:=<value>`)
-//! is passed on too, but rclrs 0.8 only applies `-p` rules stored under
-//! `/**` or the node's fully qualified name, and rcl does not accept a `/`
-//! in that prefix: a prefixed rule has no effect on the node either way.
-//!
-//! ```ignore
-//! let node = executor.create_node(
-//!     "my_node".arguments(mask_geometry_ros::params::cli_param_args(std::env::args())),
-//! )?;
-//! ```
-
 use std::fmt;
 
 use mask_geometry_core::{CentroidSource, GeometryError, Params};
 
-/// The merged values of the core parameters, as ROS reads them (one field
-/// per parameter of config/mask_geometry.param.yaml).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParamValues {
     pub min_depth_m: f64,
@@ -42,7 +15,6 @@ pub struct ParamValues {
     pub centroid_source: String,
 }
 
-/// A parameter value the node cannot use; `Display` names the parameter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParamError(String);
 
@@ -54,7 +26,6 @@ impl fmt::Display for ParamError {
 
 impl std::error::Error for ParamError {}
 
-/// `v` as the core [`Params`], checked with [`Params::validate`].
 pub fn core_params(v: &ParamValues) -> Result<Params, ParamError> {
     let p = Params {
         min_depth_m: v.min_depth_m,
@@ -67,7 +38,6 @@ pub fn core_params(v: &ParamValues) -> Result<Params, ParamError> {
         min_inlier_ratio: v.min_inlier_ratio,
         centroid_source: centroid_source(&v.centroid_source)?,
     };
-    // The core's message names the offending parameter.
     p.validate().map_err(|e| match e {
         GeometryError::InvalidParams(msg) => ParamError(format!("parameter {msg}")),
         other => ParamError(other.to_string()),
@@ -85,7 +55,6 @@ fn centroid_source(s: &str) -> Result<CentroidSource, ParamError> {
     }
 }
 
-/// An integer parameter that must not be negative, as the core's type.
 fn non_negative<T: TryFrom<i64>>(name: &str, value: i64) -> Result<T, ParamError> {
     T::try_from(value).map_err(|_| {
         ParamError(format!(
@@ -94,7 +63,6 @@ fn non_negative<T: TryFrom<i64>>(name: &str, value: i64) -> Result<T, ParamError
     })
 }
 
-/// ROS arguments that take a value in the next argument (besides `-p`).
 const VALUE_FLAGS: &[&str] = &[
     "-r",
     "--remap",
@@ -105,9 +73,6 @@ const VALUE_FLAGS: &[&str] = &[
     "--log-config-file",
 ];
 
-/// The `-p` / `--param` rules (`[<node>:]<name>:=<value>`) of `args`, in
-/// order. Only arguments inside a `--ros-args` section count; a section ends
-/// at `--` or at the end of `args`, and there may be several sections.
 pub fn cli_param_rules<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -129,7 +94,6 @@ where
                 None => break,
             },
             flag if VALUE_FLAGS.contains(&flag) => {
-                // Skip the flag's value, so it is never read as a flag.
                 if args.next().is_none() {
                     break;
                 }
@@ -140,9 +104,6 @@ where
     rules
 }
 
-/// Node arguments that apply the `-p` rules of `args` again, above both
-/// param files: `--ros-args -p <rule>...`, or nothing when there is no rule.
-/// Pass the result to rclrs `NodeOptions::arguments`.
 pub fn cli_param_args<I, S>(args: I) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -219,9 +180,6 @@ mod tests {
         );
     }
 
-    /// The rule is passed on unchanged, prefix included. It still has no
-    /// effect on the node: rclrs 0.8 only applies `-p` rules stored under
-    /// `/**` or the node's fully qualified name (doc/node-spec.md, 參數分層).
     #[test]
     fn node_name_prefix_is_passed_on_unchanged() {
         assert_eq!(
