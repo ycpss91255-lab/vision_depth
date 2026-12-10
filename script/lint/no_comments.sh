@@ -73,7 +73,7 @@ FNR == 1 { q = ""; hd = ""; lead = 1; first = 0 }
 		else if (first) { first = 0; if (line ~ /^[ \t]+#!/) next }
 	}
 	if (mode == "docker" && FNR == lead && line ~ /^#[ \t]*(syntax|escape|check)=/) { lead++; next }
-	n = length(line); i = 1; pend = ""
+	n = length(line); i = 1; pend = ""; ar = 0
 	while (i <= n) {
 		c = substr(line, i, 1)
 		if (q != "") {
@@ -100,7 +100,9 @@ FNR == 1 { q = ""; hd = ""; lead = 1; first = 0 }
 		if (c == "\"" || c == "\047") {
 			if (mode != "yaml" || p == "" || p ~ /[ \t:,\[\{-]/) { q = c; i++; continue }
 		}
-		if (shlike() && pend == "" && substr(line, i, 2) == "<<" && substr(line, i + 2, 1) != "<") {
+		if (shlike() && substr(line, i, 2) == "((") { ar++; i += 2; continue }
+		if (shlike() && ar > 0 && substr(line, i, 2) == "))") { ar--; i += 2; continue }
+		if (shlike() && ar == 0 && pend == "" && substr(line, i, 2) == "<<" && substr(line, i + 2, 1) != "<") {
 			rest = substr(line, i + 2); sub(/^-/, "", rest); sub(/^[ \t]*/, "", rest)
 			if (match(rest, /^["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
 				pend = substr(rest, RSTART, RLENGTH); sub(/^["\047]/, "", pend)
