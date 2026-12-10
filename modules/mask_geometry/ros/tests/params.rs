@@ -1,20 +1,3 @@
-//! Merged ROS parameters -> core `Params` (no ROS context needed).
-//!
-//! Interface under test (`mask_geometry_ros::params`):
-//!   - `ParamValues`: the merged parameter values as ROS reads them (f64,
-//!     bool, i64, String), one pub field per parameter, named as in
-//!     config/mask_geometry.param.yaml:
-//!     min_depth_m, max_depth_m, plane_fit_enabled, min_plane_points,
-//!     ransac_distance_threshold_m, ransac_max_iterations, ransac_seed,
-//!     min_inlier_ratio, centroid_source.
-//!   - `core_params(&ParamValues) -> Result<mask_geometry_core::Params,
-//!     ParamError>`; `ParamError: Display` names the offending parameter
-//!     (startup then exits non-zero with that text, doc/node-spec.md
-//!     "錯誤處理").
-//!   - centroid_source: "all_valid" | "plane_inliers" (exact, lower case).
-//!   - Integers must fit the core type (no negative counts or seed).
-//!   - Every range rule of `Params::validate` also applies here.
-
 mod common;
 
 use mask_geometry_core::{CentroidSource, Params};
@@ -119,7 +102,7 @@ fn large_seed_is_kept() {
 #[test]
 fn core_range_rules_apply_and_name_the_parameter() {
     let mut v = values();
-    v.max_depth_m = 0.1; // < min_depth_m
+    v.max_depth_m = 0.1;
     expect_err(&v, "max_depth_m");
 
     let mut v = values();

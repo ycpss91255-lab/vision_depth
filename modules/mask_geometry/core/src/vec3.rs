@@ -1,6 +1,3 @@
-//! Minimal 3-vector helpers on [`Point3`] (kept private so the public API
-//! stays a plain data struct).
-
 use crate::Point3;
 
 pub(crate) fn sub(a: Point3, b: Point3) -> Point3 {
@@ -35,7 +32,6 @@ pub(crate) fn norm(a: Point3) -> f64 {
     dot(a, a).sqrt()
 }
 
-/// Arithmetic mean of `pts`. Callers guarantee `pts` is non-empty.
 pub(crate) fn centroid(pts: &[Point3]) -> Point3 {
     let len = pts.len() as f64;
     let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);

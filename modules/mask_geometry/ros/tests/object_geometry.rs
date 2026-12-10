@@ -1,20 +1,3 @@
-//! Core `Geometry` of one object -> vision_interfaces/ObjectGeometry
-//! (v0.1.0 ObjectGeometry.md; decision 2026-12-08 B).
-//!
-//! Interface under test (`mask_geometry_ros::convert`):
-//!   `object_geometry(header: &RequestHeader, prompt_name: &str,
-//!                    instance_id: u32, g: &Geometry) -> ObjectGeometry`
-//!   - prompt_name, instance_id: copied.
-//!   - centroid: geometry_msgs/Point from `g.centroid` (metres).
-//!   - points: PointCloud2, one point per `g.points` in the same order:
-//!     header.stamp / header.frame_id = the request header's; height 1,
-//!     width N; fields x, y, z, FLOAT32, count 1, offsets 0 / 4 / 8;
-//!     point_step 12, row_step 12 N; little endian; is_dense true.
-//!   - plane: coef = [a, b, c, d] = [normal.x, normal.y, normal.z, d];
-//!     plane_inlier_ratio, plane_rmse from the plane.
-//!   - `g.plane == None`: all four coef and both plane fields are NaN;
-//!     the other fields are filled as usual.
-
 mod common;
 
 use common::{header, FRAME_ID};
@@ -49,7 +32,6 @@ fn fitted() -> Plane {
     }
 }
 
-/// x, y, z of every point of a FLOAT32 xyz little-endian cloud.
 fn read_xyz(c: &PointCloud2) -> Vec<[f32; 3]> {
     let f = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
     c.data

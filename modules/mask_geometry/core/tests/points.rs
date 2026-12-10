@@ -1,11 +1,8 @@
-//! Point cloud: back-projection, invalid depth, depth range.
 mod common;
 
 use common::*;
 use mask_geometry_core::compute;
 
-/// Test 3: count = valid pixels in mask; every point follows the back-projection
-/// convention (integer u = col, v = row, no +0.5) in row-major order.
 #[test]
 fn points_follow_backprojection_in_row_major_order() {
     let k = intrinsics();
@@ -18,7 +15,6 @@ fn points_follow_backprojection_in_row_major_order() {
 
     assert_eq!(g.points.len(), 32 * 26, "point count");
 
-    // spot checks against the formula: first, last, and an interior pixel
     let check = |idx: usize, u: usize, v: usize| {
         let z = depth.data[v * W + u] as f64;
         let e = p3(
@@ -33,25 +29,22 @@ fn points_follow_backprojection_in_row_major_order() {
             &format!("point[{idx}] (u={u}, v={v})"),
         );
     };
-    check(0, 5, 3); // first row-major pixel of the rect
-    check(31, 36, 3); // end of first row
-    check(32, 5, 4); // start of second row
-    check(32 * 26 - 1, 36, 28); // last pixel
-    check(10 * 32 + 7, 12, 13); // interior
+    check(0, 5, 3);
+    check(31, 36, 3);
+    check(32, 5, 4);
+    check(32 * 26 - 1, 36, 28);
+    check(10 * 32 + 7, 12, 13);
 
-    // and the full list
     let exp = expected_points(&mask, &depth, &k, &p);
     for (i, (a, e)) in g.points.iter().zip(exp.iter()).enumerate() {
         assert_point_close(*a, *e, 1e-12, &format!("point[{i}]"));
     }
 }
 
-/// Test 4: 0, NaN, ±inf and out-of-range depth inside the mask are excluded and
-/// do not affect centroid or plane.
 #[test]
 fn invalid_depth_values_are_excluded() {
     let k = intrinsics();
-    let p = params(); // range [0.1, 10.0]
+    let p = params();
     let mut depth = flat_depth(W, H, 1.0);
     let mask = rect_mask(W, H, 10, 8, 50, 40);
 
@@ -60,8 +53,8 @@ fn invalid_depth_values_are_excluded() {
         (20, 15, f32::NAN),
         (30, 20, f32::INFINITY),
         (40, 25, f32::NEG_INFINITY),
-        (15, 30, 0.05), // below min_depth_m
-        (45, 39, 20.0), // above max_depth_m
+        (15, 30, 0.05),
+        (45, 39, 20.0),
     ];
     for &(u, v, z) in &bad {
         depth.data[v * W + u] = z;
@@ -87,7 +80,6 @@ fn invalid_depth_values_are_excluded() {
     assert_eq!(pl.inlier_ratio, 1.0, "inlier_ratio");
 }
 
-/// Test 5: min/max depth parameters cut points; the interval is closed.
 #[test]
 fn depth_range_params_exclude_points_outside_closed_interval() {
     let k = intrinsics();
@@ -95,7 +87,6 @@ fn depth_range_params_exclude_points_outside_closed_interval() {
     let depth = plane_depth(&k, W, H, n, d);
     let mask = full_mask(W, H);
 
-    // pick bounds that are exact pixel depths so the closed interval is exercised
     let mut zs: Vec<f32> = depth.data.clone();
     zs.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let lo = zs[zs.len() / 4] as f64;

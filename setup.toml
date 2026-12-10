@@ -1,5 +1,3 @@
-# Pin the image name: inside a "<name>_ws" workspace the default rules
-# resolve to "<name>" (suffix:_ws), a name every repo there would share.
 [[image.rules]]
 rule = "string:vision_depth"
 
@@ -28,9 +26,6 @@ value = "mirror.twds.com.tw"
 key = "TZ"
 value = "Asia/Taipei"
 
-# The modules build on the ros_node-rs shared image (ROS 2 Humble + Rust);
-# each module Dockerfile carries the same value as its ARG default, since
-# base's build-worker does not read this file.
 [[build.args]]
 key = "BASE_IMAGE"
 value = "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"

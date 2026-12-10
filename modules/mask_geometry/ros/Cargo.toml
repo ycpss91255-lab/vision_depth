@@ -11,31 +11,21 @@ publish.workspace = true
 libc.workspace = true
 log.workspace = true
 mask_geometry_core.workspace = true
-# StepCommand / StepStatus / Wiring and request_id pairing (StepNode);
-# needs pipeline_scheduler_msgs in the sourced ROS install (Dockerfile).
 pipeline_scheduler_step = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.1.1" }
 rclrs.workspace = true
 ros-env.workspace = true
 
 [dev-dependencies]
-# module.toml is checked with the scheduler's own parser (tag v0.1.1).
 pipeline_scheduler_contract = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.1.1" }
-# Reads config/mask_geometry.param.yaml in the tests.
 serde_yaml = "0.9"
 
-# The node (ROS executable `ros2 run mask_geometry_ros mask_geometry`).
 [[bin]]
 name = "mask_geometry"
 path = "src/main.rs"
 
-# Health check `node_ready <node full name>` (mask_geometry_ros::ready).
 [[bin]]
 name = "node_ready"
 path = "src/bin/node_ready.rs"
 
-# cargo ament-build copies these directories to
-# share/mask_geometry_ros/{config,schema,launch}. share/config/ holds one
-# symlink per top-level config/*.param.yaml (the copy follows them), so only
-# those param files are installed.
 [package.metadata.ros]
 install_to_share = ["share/config", "../schema", "../launch"]

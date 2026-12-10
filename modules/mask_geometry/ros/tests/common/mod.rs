@@ -1,6 +1,3 @@
-//! Message builders shared by the mask_geometry_ros integration tests.
-//! Plain vision_interfaces v0.1.0 / sensor_msgs types through ros_env; no
-//! ROS context is started.
 #![allow(dead_code)]
 
 use mask_geometry_core::{CentroidSource, Params};
@@ -23,8 +20,6 @@ pub fn header(request_id: &str) -> RequestHeader {
     }
 }
 
-/// 16UC1 image (millimetres), little endian, `step = 2 * width + pad`
-/// bytes (the padding bytes are 0xAB). `mm` is row-major, `width * height`.
 pub fn depth_16uc1(width: u32, height: u32, mm: &[u16], pad: u32) -> Image {
     assert_eq!(mm.len(), (width * height) as usize);
     let step = 2 * width + pad;
@@ -46,7 +41,6 @@ pub fn depth_16uc1(width: u32, height: u32, mm: &[u16], pad: u32) -> Image {
     }
 }
 
-/// 32FC1 image (metres), little endian, `step = 4 * width + pad`.
 pub fn depth_32fc1(width: u32, height: u32, m: &[f32], pad: u32) -> Image {
     assert_eq!(m.len(), (width * height) as usize);
     let step = 4 * width + pad;
@@ -68,7 +62,6 @@ pub fn depth_32fc1(width: u32, height: u32, m: &[f32], pad: u32) -> Image {
     }
 }
 
-/// mono8 mask (0 / 255), `step = width + pad`. `on` is row-major.
 pub fn mask_mono8(width: u32, height: u32, on: &[bool], pad: u32) -> Image {
     assert_eq!(on.len(), (width * height) as usize);
     let step = width + pad;
@@ -88,7 +81,6 @@ pub fn mask_mono8(width: u32, height: u32, on: &[bool], pad: u32) -> Image {
     }
 }
 
-/// Mask with the rectangle `u0..u1` x `v0..v1` set.
 pub fn rect_mask(u0: u32, u1: u32, v0: u32, v1: u32) -> Image {
     let mut on = vec![false; (W * H) as usize];
     for v in v0..v1 {
@@ -99,7 +91,6 @@ pub fn rect_mask(u0: u32, u1: u32, v0: u32, v1: u32) -> Image {
     mask_mono8(W, H, &on, 0)
 }
 
-/// CameraInfo whose K is fx 0 cx / 0 fy cy / 0 0 1.
 pub fn camera_info(fx: f64, fy: f64, cx: f64, cy: f64) -> CameraInfo {
     CameraInfo {
         height: H,
@@ -109,7 +100,6 @@ pub fn camera_info(fx: f64, fy: f64, cx: f64, cy: f64) -> CameraInfo {
     }
 }
 
-/// Frame: flat wall at 1.5 m everywhere (16UC1), color unused.
 pub fn frame(request_id: &str) -> Frame {
     frame_with_depth(
         request_id,
@@ -154,7 +144,6 @@ pub fn segmentation(
     }
 }
 
-/// Valid core parameters (plane fit on, all_valid centroid).
 pub fn params() -> Params {
     Params {
         min_depth_m: 0.1,
@@ -169,7 +158,6 @@ pub fn params() -> Params {
     }
 }
 
-/// The module directory (modules/mask_geometry), from ros/.
 pub fn module_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

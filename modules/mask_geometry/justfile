@@ -1,10 +1,5 @@
-# Runs inside Docker only (workspace rule): the module test image is the
-# devel-test stage of the Dockerfile (ros_node-rs shared image plus
-# vision_interfaces, jsonschema and bats from base's test-tools image).
 image := "vision_depth-mask_geometry-test"
 root := justfile_directory()
-# The repo's base subtree: the test-tools tag follows .base/.version, and
-# .base is the named build context `base` (as main.yaml passes it).
 base_dir := root / ".." / ".." / ".base"
 
 _image:
@@ -13,13 +8,11 @@ _image:
         --build-context base="{{base_dir}}" \
         -f "{{root}}/Dockerfile" "{{root}}" >/dev/null
 
-# Run a command in the image, module mounted at /work, ROS sourced.
 _run +args: _image
     docker run --rm -u "$(id -u):$(id -g)" \
         -e HOME=/tmp/home -e CARGO_HOME=/work/.cargo-home -e CARGO_TARGET_DIR=/work/target \
         -v "{{root}}:/work" -w /work {{image}} script/in_env.sh {{args}}
 
-# cargo test --workspace, then the bats specs (test/bats/).
 test:
     just -f "{{root}}/justfile" _run script/test.sh
 

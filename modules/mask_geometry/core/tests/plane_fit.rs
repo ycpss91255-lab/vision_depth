@@ -1,10 +1,8 @@
-//! Centroid and plane fit: first cut (issue #1), tilted plane, noise, outliers.
 mod common;
 
 use common::*;
 use mask_geometry_core::{compute, CentroidSource};
 
-/// Test 1 (first cut): fronto-parallel plane z = 1.0 + rectangular mask.
 #[test]
 fn first_cut_fronto_parallel_plane_rect_mask() {
     let k = intrinsics();
@@ -15,7 +13,6 @@ fn first_cut_fronto_parallel_plane_rect_mask() {
     let g = expect_ok(compute(&mask, &depth, &k, &p), "compute");
     let pl = fitted(&g);
 
-    // expected centroid = mean of back-projected rect pixels, computed here
     let mut pts = Vec::new();
     for v in 8..40 {
         for u in 10..50 {
@@ -32,7 +29,6 @@ fn first_cut_fronto_parallel_plane_rect_mask() {
     assert_close(pl.rmse_m, 0.0, 1e-9, "rmse_m");
 }
 
-/// Test 2: tilted plane built by intersecting pixel rays with a known plane.
 #[test]
 fn tilted_plane_normal_and_d_match_known_plane() {
     let k = intrinsics();
@@ -57,7 +53,6 @@ fn tilted_plane_normal_and_d_match_known_plane() {
     assert!(pl.rmse_m < 1e-6, "rms {}", pl.rmse_m);
 }
 
-/// Test 6: σ = 2 mm Gaussian depth noise.
 #[test]
 fn gaussian_noise_2mm_normal_within_1deg_centroid_within_5mm() {
     let k = intrinsics();
@@ -87,7 +82,6 @@ fn gaussian_noise_2mm_normal_within_1deg_centroid_within_5mm() {
     assert!(pl.rmse_m < 0.01, "rms {}", pl.rmse_m);
 }
 
-/// Test 7: 20% of points pushed > 0.2 m off the plane; RANSAC must reject them.
 #[test]
 fn outliers_20_percent_rejected_by_ransac() {
     let k = intrinsics();
@@ -101,13 +95,10 @@ fn outliers_20_percent_rejected_by_ransac() {
     rng.shuffle(&mut idx);
     let n_out = W * H / 5;
     for &i in &idx[..n_out] {
-        // shift along the ray by 0.3..0.6 m (either side); |n·r| > 0.9 here,
-        // so the point-to-plane distance is > 0.27 m.
         let sign = if rng.uniform() < 0.5 { -1.0 } else { 1.0 };
         let shift = sign * rng.range(0.3, 0.6);
         depth.data[i] = (depth.data[i] as f64 + shift) as f32;
     }
-    // sanity of the synthetic scene
     for &i in &idx[..n_out] {
         let (u, v) = (i % W, i / W);
         let q = backproject(&k, u, v, depth.data[i]);
@@ -127,9 +118,6 @@ fn outliers_20_percent_rejected_by_ransac() {
     assert_eq!(g.points.len(), W * H, "outliers are still valid points");
 }
 
-/// E (G1): with the default `centroid_source` (AllValid) and outliers present,
-/// the centroid is that of ALL valid points, outliers included — not the plane
-/// inliers' centroid.
 #[test]
 fn default_centroid_is_all_valid_points_including_outliers() {
     let k = intrinsics();
@@ -141,7 +129,7 @@ fn default_centroid_is_all_valid_points_including_outliers() {
     let mut idx: Vec<usize> = (0..W * H).collect();
     rng.shuffle(&mut idx);
     for &i in &idx[..W * H / 5] {
-        depth.data[i] = rng.range(1.5, 2.0) as f32; // all on the far side
+        depth.data[i] = rng.range(1.5, 2.0) as f32;
     }
 
     let g = expect_ok(compute(&mask, &depth, &k, &p), "compute");

@@ -1,17 +1,11 @@
-//! FAILED paths: no valid depth point, size mismatch, invalid params.
-//! A poor or impossible plane fit is not FAILED (see plane_status.rs).
 mod common;
 
 use common::*;
 use mask_geometry_core::{compute, GeometryError, Params};
 
-/// A named mutation of the baseline params (type aliases keep clippy's
-/// `type_complexity` quiet; no behaviour).
 type ParamsCase = (&'static str, Box<dyn Fn(&mut Params)>);
 type ParamsFnCase = (&'static str, fn(&mut Params));
 
-/// FAILED only when no valid depth point is left in the mask: an empty mask
-/// reports `NoValidDepth { masked_pixels: 0 }`.
 #[test]
 fn empty_mask_is_no_valid_depth_with_zero_masked_pixels() {
     let k = intrinsics();
@@ -22,12 +16,10 @@ fn empty_mask_is_no_valid_depth_with_zero_masked_pixels() {
     let _: &dyn std::error::Error = &err;
 }
 
-/// Every masked pixel has invalid depth (0, NaN, ±inf, out of range):
-/// `NoValidDepth` carries the masked pixel count, and `Display` shows it.
 #[test]
 fn all_invalid_depth_is_no_valid_depth_with_masked_pixel_count() {
     let k = intrinsics();
-    let p = params(); // depth range [0.1, 10]
+    let p = params();
     let bad = [
         0.0f32,
         f32::NAN,
@@ -41,7 +33,7 @@ fn all_invalid_depth_is_no_valid_depth_with_masked_pixel_count() {
         i += 1;
         bad[i % bad.len()]
     });
-    let mask = rect_mask(W, H, 10, 8, 50, 40); // 40 x 32 = 1280 pixels
+    let mask = rect_mask(W, H, 10, 8, 50, 40);
 
     let err = expect_err(compute(&mask, &depth, &k, &p));
     assert_eq!(
@@ -53,9 +45,8 @@ fn all_invalid_depth_is_no_valid_depth_with_masked_pixel_count() {
     let msg = err.to_string();
     assert!(msg.contains("1280"), "message lacks the count: {msg}");
 
-    // valid depth outside the mask does not help
     let mut depth = flat_depth(W, H, 0.0);
-    depth.data[0] = 1.0; // pixel (0, 0) is outside the rect
+    depth.data[0] = 1.0;
     let err = expect_err(compute(&mask, &depth, &k, &p));
     assert_eq!(
         err,
@@ -65,7 +56,6 @@ fn all_invalid_depth_is_no_valid_depth_with_masked_pixel_count() {
     );
 }
 
-/// `NoValidDepth` wins over plane settings: fit disabled or not, no point -> FAILED.
 #[test]
 fn no_valid_depth_is_failed_even_with_plane_fit_disabled() {
     let k = intrinsics();
@@ -80,7 +70,6 @@ fn no_valid_depth_is_failed_even_with_plane_fit_disabled() {
     );
 }
 
-/// Test 10: mask and depth sizes differ.
 #[test]
 fn size_mismatch_is_reported_as_width_height() {
     let k = intrinsics();
@@ -99,7 +88,6 @@ fn size_mismatch_is_reported_as_width_height() {
         }
     );
 
-    // same pixel count, transposed: still a mismatch
     let err = expect_err(compute(
         &full_mask(48, 64),
         &flat_depth(64, 48, 1.0),
@@ -115,7 +103,6 @@ fn size_mismatch_is_reported_as_width_height() {
     );
 }
 
-/// Test 11: Params::validate rejects bad values; compute surfaces the same error.
 #[test]
 fn params_validate_rejects_invalid_values() {
     assert_eq!(params().validate(), Ok(()), "baseline params are valid");
@@ -189,7 +176,6 @@ fn compute_rejects_invalid_params() {
     );
 }
 
-/// D: NaN in float params is rejected.
 #[test]
 fn params_validate_rejects_nan() {
     let cases: Vec<ParamsFnCase> = vec![

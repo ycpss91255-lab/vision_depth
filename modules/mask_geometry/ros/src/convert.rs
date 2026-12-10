@@ -1,14 +1,3 @@
-//! Conversions between ROS messages (vision_interfaces v0.1.0, sensor_msgs)
-//! and the core types. Pure functions: no ROS context needed.
-//!
-//! - [`depth_image`]: Frame.depth (16UC1 millimetres or 32FC1 metres) ->
-//!   [`DepthImage`] in metres.
-//! - [`mask`]: Instance.mask (mono8, non-zero = object) -> [`Mask`].
-//! - [`intrinsics`]: Frame.camera_info K -> [`Intrinsics`].
-//! - [`object_geometry`]: core [`Geometry`] -> ObjectGeometry.
-//!
-//! Malformed images are an [`ConvertError`], never a panic.
-
 use std::fmt;
 
 use mask_geometry_core::{DepthImage, Geometry, Intrinsics, Mask};
@@ -18,23 +7,18 @@ use ros_env::shape_msgs::msg::Plane;
 use ros_env::std_msgs::msg::Header;
 use ros_env::vision_interfaces::msg::{ObjectGeometry, RequestHeader};
 
-/// Why an image could not be converted. `Display` names the problem,
-/// quoting the encoding when that is it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConvertError {
-    /// `what` is "depth" or "mask"; `expected` lists the accepted encodings.
     Encoding {
         what: &'static str,
         encoding: String,
         expected: &'static str,
     },
-    /// `step` is smaller than one row (`row_bytes`).
     Step {
         what: &'static str,
         step: u32,
         row_bytes: usize,
     },
-    /// `data` is shorter than `step * height`.
     DataLength {
         what: &'static str,
         expected: usize,
@@ -75,9 +59,6 @@ impl fmt::Display for ConvertError {
 
 impl std::error::Error for ConvertError {}
 
-/// Frame.depth in metres: 16UC1 (millimetres, 0 = no reading) is divided by
-/// 1000; 32FC1 is copied as is. Rows are read with `step`; `is_bigendian`
-/// is honoured.
 pub fn depth_image(img: &Image) -> Result<DepthImage, ConvertError> {
     let big = img.is_bigendian != 0;
     let data = match img.encoding.as_str() {
@@ -118,7 +99,6 @@ pub fn depth_image(img: &Image) -> Result<DepthImage, ConvertError> {
     })
 }
 
-/// Instance.mask: mono8, any non-zero value is an object pixel.
 pub fn mask(img: &Image) -> Result<Mask, ConvertError> {
     if img.encoding != "mono8" {
         return Err(ConvertError::Encoding {
@@ -137,8 +117,6 @@ pub fn mask(img: &Image) -> Result<Mask, ConvertError> {
     })
 }
 
-/// The `height` rows of `img`, each `width * pixel_bytes` long (row padding
-/// cut off), after checking `step` and the data length.
 fn rows<'a>(
     img: &'a Image,
     what: &'static str,
@@ -161,12 +139,9 @@ fn rows<'a>(
             actual: img.data.len(),
         });
     }
-    // step >= row_bytes; a zero step only happens for an empty row.
     Ok((0..img.height as usize).map(move |v| &img.data[v * step..v * step + row_bytes]))
 }
 
-/// Intrinsics from K (row-major fx 0 cx / 0 fy cy / 0 0 1). Range checks
-/// are the core's.
 pub fn intrinsics(info: &CameraInfo) -> Intrinsics {
     Intrinsics {
         fx: info.k[0],
@@ -176,9 +151,6 @@ pub fn intrinsics(info: &CameraInfo) -> Intrinsics {
     }
 }
 
-/// One object's ObjectGeometry. The point cloud is FLOAT32 x/y/z, little
-/// endian, in the request's frame and stamp. Without a plane, the four
-/// coefficients, `plane_inlier_ratio` and `plane_rmse` are NaN.
 pub fn object_geometry(
     header: &RequestHeader,
     prompt_name: &str,

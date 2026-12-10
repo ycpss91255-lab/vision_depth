@@ -1,10 +1,3 @@
-"""Validate ROS 2 param files against their JSON Schema (ros_node-rs#2).
-
-Called by param_schema.sh; see that file for the interface.
-Exit: 0 valid, 1 schema violation (or missing schema in --repo mode),
-2 usage error / missing file / unparsable YAML or JSON / invalid schema.
-"""
-
 import glob
 import json
 import os
@@ -12,7 +5,6 @@ import sys
 
 OK, INVALID, ERROR = 0, 1, 2
 
-# A missing dependency is a tool error (2), not a schema violation (1).
 try:
     import jsonschema
     import yaml
@@ -27,7 +19,6 @@ def err(msg):
 
 
 def load(path, kind):
-    """Return (data, None) or (None, message)."""
     try:
         with open(path, encoding="utf-8") as f:
             if kind == "yaml":

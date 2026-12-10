@@ -1,11 +1,8 @@
-//! Plane not computed is NOT FAILED (G4): the result is Ok with the centroid
-//! and points, `plane == None` and a `plane_status` saying why.
 mod common;
 
 use common::*;
 use mask_geometry_core::{compute, CentroidSource, Geometry, PlaneStatus};
 
-/// Points and centroid (all valid points) are still reported correctly.
 fn assert_points_and_centroid(
     g: &Geometry,
     mask: &mask_geometry_core::Mask,
@@ -19,13 +16,10 @@ fn assert_points_and_centroid(
     assert_eq!(g.centroid_source, CentroidSource::AllValid);
 }
 
-// ---------- too few points for a plane ----------
-
-/// Two valid points with min_plane_points = 10: Ok, centroid = their mean.
 #[test]
 fn two_valid_points_give_centroid_and_too_few_points_status() {
     let k = intrinsics();
-    let p = params(); // min_plane_points = 10
+    let p = params();
     let depth = flat_depth(W, H, 1.0);
     let mut mask = empty_mask(W, H);
     mask.data[5 * W + 5] = true;
@@ -48,7 +42,6 @@ fn two_valid_points_give_centroid_and_too_few_points_status() {
     assert_eq!(g.centroid_source, CentroidSource::AllValid);
 }
 
-/// One valid point: the centroid is that point.
 #[test]
 fn single_valid_point_is_the_centroid() {
     let k = intrinsics();
@@ -70,7 +63,6 @@ fn single_valid_point_is_the_centroid() {
     assert_point_close(g.centroid, backproject(&k, 12, 30, 1.5), 1e-12, "centroid");
 }
 
-/// Masked pixels with invalid depth do not count toward min_plane_points.
 #[test]
 fn invalid_depth_does_not_count_toward_min_plane_points() {
     let k = intrinsics();
@@ -93,7 +85,6 @@ fn invalid_depth_does_not_count_toward_min_plane_points() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-/// With the minimum allowed min_plane_points = 3, two points are still too few.
 #[test]
 fn two_points_are_too_few_even_at_min_plane_points_three() {
     let k = intrinsics();
@@ -115,12 +106,11 @@ fn two_points_are_too_few_even_at_min_plane_points_three() {
     );
 }
 
-/// Exactly min_plane_points non-collinear points on a plane: fitted.
 #[test]
 fn exactly_min_plane_points_is_fitted() {
     let k = intrinsics();
-    let p = params(); // min_plane_points = 10
-    let mask = rect_mask(W, H, 20, 20, 25, 22); // 5 x 2 = 10 pixels
+    let p = params();
+    let mask = rect_mask(W, H, 20, 20, 25, 22);
     let depth = flat_depth(W, H, 1.0);
 
     let g = expect_ok(compute(&mask, &depth, &k, &p), "compute");
@@ -131,10 +121,6 @@ fn exactly_min_plane_points_is_fitted() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-// ---------- plane fit disabled ----------
-
-/// plane_fit_enabled = false: no fit, plane None, status Disabled; centroid
-/// and points as usual.
 #[test]
 fn plane_fit_disabled_gives_no_plane_and_disabled_status() {
     let k = intrinsics();
@@ -151,11 +137,6 @@ fn plane_fit_disabled_gives_no_plane_and_disabled_status() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-// ---------- low inlier ratio ----------
-
-/// Known inlier ratio: plane z = 1 with 40% of points pushed to 1.5..2.0 m.
-/// With min_inlier_ratio = 0.9 the plane is dropped and the status carries the
-/// measured ratio and the minimum.
 #[test]
 fn low_inlier_ratio_reports_ratio_and_min() {
     let k = intrinsics();
@@ -185,7 +166,6 @@ fn low_inlier_ratio_reports_ratio_and_min() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-/// Test 12: randomly scattered depth cannot satisfy min_inlier_ratio = 0.9.
 #[test]
 fn random_scatter_gives_low_inlier_ratio() {
     let k = intrinsics();
@@ -208,9 +188,6 @@ fn random_scatter_gives_low_inlier_ratio() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-// ---------- collinear ----------
-
-/// A single-row mask on the z = 1 plane gives exactly collinear points.
 #[test]
 fn single_row_mask_on_fronto_plane_is_collinear() {
     let k = intrinsics();
@@ -225,9 +202,6 @@ fn single_row_mask_on_fronto_plane_is_collinear() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-/// A single-row mask on a tilted plane: the points lie on one 3D line
-/// (plane ∩ the row's viewing plane); f32 depth rounding must not turn that
-/// line into an accepted plane.
 #[test]
 fn single_row_mask_on_tilted_plane_is_collinear() {
     let k = intrinsics();
@@ -243,7 +217,6 @@ fn single_row_mask_on_tilted_plane_is_collinear() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-/// Same for a single column.
 #[test]
 fn single_column_mask_on_tilted_plane_is_collinear() {
     let k = intrinsics();
@@ -259,12 +232,6 @@ fn single_column_mask_on_tilted_plane_is_collinear() {
     assert_points_and_centroid(&g, &mask, &depth);
 }
 
-// ---------- no inliers ----------
-
-/// F: with min_inlier_ratio = 0 a plane with zero inliers must still not be
-/// reported. A tiny threshold on noisy depth makes the refined plane miss
-/// every point. Over several seeds/thresholds: always Ok; a fitted plane has
-/// inlier_ratio > 0; otherwise the status is NoInliers.
 #[test]
 fn zero_inliers_gives_no_plane_even_with_min_inlier_ratio_zero() {
     let k = intrinsics();

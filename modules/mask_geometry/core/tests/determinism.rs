@@ -1,4 +1,3 @@
-//! Test 13: same seed -> bit-identical output.
 mod common;
 
 use common::*;
@@ -11,7 +10,6 @@ fn same_seed_gives_identical_results() {
     let (n, d) = plane_through(p3(0.3, -0.2, -1.0), p3(0.0, 0.0, 1.2));
     let clean = plane_depth(&k, W, H, n, d);
 
-    // noise + 20% outliers so RANSAC sampling actually matters
     let mut rng = Rng::new(0x5EED_0013);
     let depth = depth_from_fn(W, H, |u, v| {
         let z = clean.data[v * W + u] as f64;
@@ -37,7 +35,6 @@ fn same_seed_gives_identical_results() {
     assert_eq!(pa.rmse_m.to_bits(), pb.rmse_m.to_bits());
 }
 
-/// Same for the plane-inlier centroid: bit-identical across runs.
 #[test]
 fn same_seed_gives_identical_plane_inlier_centroid() {
     let k = intrinsics();

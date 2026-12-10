@@ -1,40 +1,3 @@
-"""Static checks of the repo's CI: the ros_node-rs template CI adapted to a
-repo of several modules (coordinator decision A, vision_depth#1).
-
-  .github/workflows/main.yaml
-    - on: push (branches include main), pull_request, merge_group
-    - job merge-group-trust (outputs.same_repo), as in the template
-    - a build job: calls
-      ycpss91255-lab/base/.github/workflows/build-worker.yaml@v0.43.0-rc9
-      over a matrix of the modules (modules/* that have a Dockerfile, or a
-      matrix computed by another job), with image_name and context_path
-      taken from the matrix (context_path modules/<module>), platforms
-      linux/amd64 + linux/arm64, merge_group_same_repo from
-      merge-group-trust
-    - a summary job whose check name is exactly `gate`: no `uses`, no
-      `strategy`, `if:` exactly `always()` (with or without `${{ }}`;
-      `!always()`, `always() && x` ... fail), needs the build job, fails unless every
-      needed job succeeded, runs `just test` and `just lint`
-  .github/workflows/gate.yml is gone (replaced by main.yaml)
-  .base/.version is v0.43.0-rc9 (base imported as a subtree)
-  setup.toml: the first [[image.rules]] is a fixed `string:` name that is
-    not a name every repo in the workspace would share
-  root justfile has `test` and `lint` recipes, and each of them runs that
-    recipe of every modules/*/justfile: the recipe lines are run (sh) in a
-    scratch copy of the repo layout under the system temp dir, holding the
-    real modules plus one extra probe module, with `just` and `docker`
-    replaced by stubs that log their calls; a module list written out by
-    hand misses the probe. Nothing is created in the repo.
-  each module Dockerfile: stages devel and devel-test (devel-test FROM
-    devel), test-tools via ARG TEST_TOOLS_IMAGE, runtime and runtime-test
-    both or neither, built on ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base;
-    every COPY source (without --from) exists inside the module directory,
-    the build context the worker is given (context_path)
-
-Usage: python3 -I tests/ci/ci_workflow_test.py   (from the repo root)
-Prints PASS/FAIL per check; exit 1 if any failed. Needs PyYAML.
-"""
-
 import glob
 import os
 import re
@@ -49,7 +12,6 @@ BASE_VERSION = "v0.43.0-rc9"
 WORKER = "ycpss91255-lab/base/.github/workflows/build-worker.yaml@" + BASE_VERSION
 RUST_BASE = "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"
 MAIN = ".github/workflows/main.yaml"
-# Names the default image rules give every repo under the workspace.
 SHARED_NAMES = {"vision", "vision_ws", "src", "ros_node-rs", "base", "template"}
 
 results = []
@@ -58,7 +20,7 @@ results = []
 def check(desc, fn):
     try:
         ok, why = fn()
-    except Exception as e:  # a missing file or key is a failure, not a crash
+    except Exception as e:
         ok, why = False, "%s: %s" % (type(e).__name__, e)
     results.append(ok)
     print("%s  %s%s" % ("PASS" if ok else "FAIL", desc, "" if ok or not why else "\n      " + why))
@@ -73,7 +35,6 @@ def load_main():
 
 
 def triggers(wf):
-    # PyYAML (YAML 1.1) reads the key `on` as True.
     on = wf.get("on", wf.get(True))
     if isinstance(on, str):
         return {on: None}
@@ -105,12 +66,9 @@ def needs(job):
 
 
 def matrix_var(expr):
-    """`matrix.<name>` referenced in a `${{ }}` expression, or None."""
     m = re.search(r"\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}", str(expr))
     return m.group(1) if m else None
 
-
-# ---- main.yaml ---------------------------------------------------------------
 
 def t_main_exists():
     wf = load_main()
@@ -159,7 +117,6 @@ def t_build_matrix_is_modules():
     if var is None:
         return False, "with.context_path does not use a matrix value"
     if isinstance(matrix, str):
-        # Computed by another job: ${{ fromJSON(needs.<job>.outputs.<x>) }}.
         m = re.search(r"needs\.([A-Za-z0-9_-]+)\.outputs", matrix)
         if not m:
             return False, "matrix %r is neither a list nor needs.<job>.outputs" % matrix
@@ -230,8 +187,6 @@ def t_gate_steps():
     return not errs, "; ".join(errs)
 
 
-# ---- repo files --------------------------------------------------------------
-
 def t_base_version():
     with open(".base/.version", encoding="utf-8") as f:
         v = f.read().strip()
@@ -267,13 +222,11 @@ def t_root_justfile():
 PROBE_MODULE = "zz_ci_probe_module"
 
 STUB = """#!/bin/sh
-# Stub: log the call (cwd, then each argument on its own line), succeed.
 { echo "CALL $(pwd)"; for a in "$@"; do echo "ARG $a"; done; echo END; } >> "$CALL_LOG"
 """
 
 
 def recipe_body(text, recipe):
-    """Lines of `recipe` in a justfile (continuations joined), or None."""
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if re.match(r"^@?%s(\s+[^:=]*)?:(?!=)" % re.escape(recipe), line):
@@ -299,7 +252,6 @@ def recipe_body(text, recipe):
 
 
 def calls_module(log_text, tmp, module, recipe):
-    """True if the log has a `just` call running `recipe` of module's justfile."""
     mdir = os.path.join(tmp, "modules", module)
     for block in log_text.split("END\n"):
         lines = block.splitlines()
@@ -325,8 +277,6 @@ def calls_module(log_text, tmp, module, recipe):
 
 
 def run_recipe(recipe):
-    """Run the root `recipe` in a scratch layout with stubs; returns
-    (missed modules, detail)."""
     with open("justfile", encoding="utf-8") as f:
         text = f.read()
     body = recipe_body(text, recipe)
@@ -396,11 +346,7 @@ def t_root_recipes_cover_modules():
     return not errs, "; ".join(errs)
 
 
-# ---- module Dockerfiles --------------------------------------------------------
-
 def stages(text):
-    """[(base, name)] of every `FROM <base> AS <name>`; ARG defaults before
-    the first FROM are substituted into <base>."""
     args = {}
     out = []
     seen_from = False
@@ -456,9 +402,6 @@ def t_rust_base():
 
 
 def t_copy_sources_in_context():
-    """COPY / ADD sources without --from must exist in the module dir: the
-    worker builds with context_path modules/<m>, so a path such as .base/...
-    that only exists at the repo root is not in the context."""
     errs = []
     for f in module_dockerfiles():
         ctx = os.path.dirname(f)

@@ -1,16 +1,12 @@
-//! 3x3 symmetric eigen-decomposition (cyclic Jacobi), no external crates.
-
 use crate::vec3::norm;
 use crate::Point3;
 
-/// Symmetric 3x3 matrix, stored full for simple Jacobi rotations.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Sym3 {
     pub(crate) a: [[f64; 3]; 3],
 }
 
 impl Sym3 {
-    /// `self += v vᵀ`.
     pub(crate) fn add_outer(&mut self, v: Point3) {
         let v = [v.x, v.y, v.z];
         for (i, row) in self.a.iter_mut().enumerate() {
@@ -21,20 +17,14 @@ impl Sym3 {
     }
 }
 
-/// Maximum number of Jacobi sweeps; a 3x3 matrix converges in far fewer.
 const MAX_SWEEPS: usize = 50;
 
-/// Result of [`eigen`].
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SymEigen {
-    /// All three eigenvalues, ascending.
     pub(crate) values: [f64; 3],
-    /// Unit eigenvector of `values[0]` (the smallest).
     pub(crate) smallest_vector: Point3,
 }
 
-/// Eigenvalues of the symmetric matrix `m` and the unit eigenvector of the
-/// smallest one.
 pub(crate) fn eigen(m: &Sym3) -> SymEigen {
     let mut a = m.a;
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -47,12 +37,10 @@ pub(crate) fn eigen(m: &Sym3) -> SymEigen {
             if a[p][q] == 0.0 {
                 continue;
             }
-            // Rotation angle that zeroes a[p][q] (Numerical Recipes form).
             let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
             let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
             let c = 1.0 / (t * t + 1.0).sqrt();
             let s = t * c;
-            // a <- Jᵀ a J
             for row in a.iter_mut() {
                 let akp = row[p];
                 let akq = row[q];
@@ -65,7 +53,6 @@ pub(crate) fn eigen(m: &Sym3) -> SymEigen {
                 a[p][k] = c * apk - s * aqk;
                 a[q][k] = s * apk + c * aqk;
             }
-            // v <- v J (columns are eigenvectors)
             for row in v.iter_mut() {
                 let vp = row[p];
                 let vq = row[q];
@@ -74,7 +61,6 @@ pub(crate) fn eigen(m: &Sym3) -> SymEigen {
             }
         }
     }
-    // `a` is now (numerically) diagonal: pick the smallest eigenvalue's column.
     let mut k = 0;
     for i in 1..3 {
         if a[i][i] < a[k][k] {

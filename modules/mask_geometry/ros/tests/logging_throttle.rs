@@ -1,12 +1,3 @@
-//! mask_geometry_ros::logging throttles forwarded `log` records per call site
-//! (record file + line): at most one record per site per second, whatever
-//! the level (doc/node-spec.md, "log": repeated messages are throttled).
-//!
-//! The forwarding decision is a plain struct with an injected clock:
-//!   `Throttle::new(period)` and
-//!   `Throttle::allow(&mut self, file: &str, line: u32, now: Instant) -> bool`
-//! (true = forward this record). The level is not part of the key.
-
 use std::time::{Duration, Instant};
 
 use mask_geometry_ros::logging::Throttle;
@@ -40,7 +31,6 @@ fn same_site_forwards_again_after_the_period() {
         th.allow("core/src/lib.rs", 10, t0 + ms(1001)),
         "a record more than a second later is held back"
     );
-    // The window restarts at the record that was forwarded.
     assert!(!th.allow("core/src/lib.rs", 10, t0 + ms(1500)));
     assert!(th.allow("core/src/lib.rs", 10, t0 + ms(2002)));
 }
@@ -52,7 +42,6 @@ fn different_sites_are_counted_separately() {
     assert!(th.allow("core/src/lib.rs", 10, t0));
     assert!(th.allow("core/src/lib.rs", 11, t0), "other line, same file");
     assert!(th.allow("ros/src/main.rs", 10, t0), "same line, other file");
-    // Each site keeps its own window.
     assert!(!th.allow("core/src/lib.rs", 10, t0 + ms(100)));
     assert!(!th.allow("core/src/lib.rs", 11, t0 + ms(100)));
     assert!(!th.allow("ros/src/main.rs", 10, t0 + ms(100)));

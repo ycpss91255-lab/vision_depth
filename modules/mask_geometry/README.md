@@ -45,6 +45,8 @@ port 與 `module.toml` 一致；實際 topic 名稱由參數 `topics.<input|outp
 
 覆蓋順序（後蓋前）：repo 參數檔 < 部署參數檔 < 啟動時 `-p`（不論 `-p` 在命令列的位置，由 `mask_geometry_ros::params` 保證）。remap `-r ~/input/frame:=...` 只在 `topics.input.frame` 維持預設值時生效；與 `-p` 同時給時 `-p` 優先。不支援帶 node 名稱前綴的 `-p <node>:<name>:=...`（rclrs 0.8 會忽略）。
 
+rcl 本身不保證這個順序：給兩個 `--params-file` 時，後一個檔案的值會蓋過命令列的 `-p`。因此 `mask_geometry_ros::params::cli_param_args` 從命令列取出 `--ros-args` 區段內的 `-p`／`--param` 規則（區段到 `--` 或參數結尾為止，可有多段），原樣以 node 專屬參數（rclrs `NodeOptions::arguments`）再交給 node 一次；node 專屬參數的優先權高於所有全域參數（含參數檔）。規則原樣傳遞，值的型別解讀與 rcl 相同。topic 名稱參數的值原樣交給 rcl，由 rcl 展開 `~`，所以 remap 只在參數維持預設值時對得上，`-p` 自然優先，程式內沒有合併邏輯。
+
 ### 輸入轉換
 
 | 來源 | 轉換 |
@@ -109,6 +111,20 @@ port 與 `module.toml` 一致；實際 topic 名稱由參數 `topics.<input|outp
 ros2 run mask_geometry_ros node_ready /vision/mask_geometry   # 0 就緒、1 未就緒、2 用法錯誤
 ```
 
+- `<starttime>` 是 `/proc/<pid>/stat` 的第 22 欄（從最後一個 `)` 之後數，因為程序名稱可能含空白或 `)`）。`node_ready` 要求 PID 存活、不是 zombie，且 starttime 相符，所以 PID 被其他程序重用時不會誤判為就緒；其他內容（例如只有 PID 的舊格式）一律視為未就緒。
+- 就緒檔先寫到同目錄的暫存檔再 rename，讀到的一定是完整內容。
+- 用法錯誤（結束碼 2）：`-h`／`--help`、沒有或多於一個參數、空名稱。
+- `node_ready` 只讀本機狀態，不查詢 ROS graph，速度足以當 Docker healthcheck。
+- 程式啟動時先刪除舊就緒檔，避免容器重啟後殘留的檔案被當成就緒。
+- rclrs 不安裝 signal handler，所以 node 自己處理 SIGINT／SIGTERM：第一個信號讓 executor 停止 spin，`spin` 返回後刪除就緒檔再結束。handler 用 `SA_RESETHAND`，同一種信號第二次送達時走系統預設動作，卡住的 node 仍可被中斷；SIGINT 之後再收到 SIGTERM（或反過來）仍會被接住，不再做任何事。
+
+### log
+
+- 核心與外層都只透過 `log` crate 記錄；node 建立後把 node 的 ROS logger 安裝為整個程序的 `log` logger（`mask_geometry_ros::logging::install`，每個程序只能安裝一次；同一程序有多個 node 時，第一個傳入的 node 接收所有記錄），記錄因此進入 rosout。
+- 等級對應：trace／debug → DEBUG、info → INFO、warn → WARN、error → ERROR。印出與否由 ROS logger 的等級（`--log-level`）決定，不看 `log` 的 filter。
+- 所有記錄以 node 的 logger 名稱、從轉送模組內同一個呼叫位置送出，所以 ROS log 中的檔名、行號與函式指向轉送模組，而不是原本的 `log::warn!`。
+- 限流依原本的呼叫位置（`file:line`；沒有位置時用 target）：同一位置每秒最多轉送一筆，不分等級，其餘丟棄。rclrs 內建的限流以呼叫位置為鍵，在這裡只會看到轉送模組的單一位置，所以不能用。
+
 ## 輸入輸出（核心層）
 
 入口：`mask_geometry_core::compute(&Mask, &DepthImage, &Intrinsics, &Params) -> Result<Geometry, GeometryError>`
@@ -149,6 +165,11 @@ y = (v - cy) · z / fy
 | `plane_status` | `PlaneStatus`：平面是否算出、沒算出的原因；`Fitted` ⇔ `plane.is_some()` |
 
 平面擬合：RANSAC（3 點取樣、決定性亂數）選出 inlier 最多的假設 → 對其 inlier 做最小平方（TLS）精修 → 以精修後平面重新計算 inlier 比例與 RMS。相同輸入與 `ransac_seed` 會得到位元完全相同的結果。
+
+- RANSAC 固定取樣 `ransac_max_iterations` 次；inlier 數相同時保留較早的假設，假設至少要有 1 個 inlier 才會被保留。
+- 亂數產生器是 SplitMix64，取索引時用取餘數（對影像大小的 n，偏差可忽略）。
+- 精修用 inlier 散佈矩陣的 3x3 對稱特徵分解（cyclic Jacobi），法向量是最小特徵值的特徵向量，平面通過 inlier 的質心。
+- 核心不依賴任何外部 crate。
 
 ### PlaneStatus
 
@@ -201,6 +222,30 @@ y = (v - cy) · z / fy
 
 `Params::validate()` 會檢查上述限制（NaN 一律拒絕），`compute` 一開始也會呼叫它。
 
+rclrs 在參數 handle 被 drop 時會 undeclare 該參數。因此 `Topic`、`PortQos` 與核心參數的 handle 必須在 node 執行期間一直保留；`main` 把它們留到 `spin` 返回之後。只取出值就丟掉 handle，參數會從 node 上消失。
+
+### 參數檢查腳本
+
+`script/lint/param_schema.sh`（由 `param_schema.py` 實作，需要 python3＋PyYAML＋jsonschema，即測試映像）：以 JSON Schema（Autoware 風格，draft-07）驗證參數檔。
+
+```sh
+script/lint/param_schema.sh <param.yaml> <schema.json>
+script/lint/param_schema.sh --repo <dir>   # 每個 <dir>/config/<node>.param.yaml 對 <dir>/schema/<node>.schema.json，缺 schema 算失敗
+```
+
+結束碼：0 通過；1 違反 schema（每項印 `<file>: <欄位路徑>: <原因>`，或印出缺 schema 的參數檔）；2 用法錯誤、檔案不存在、YAML／JSON 無法解析、schema 本身不合法，或缺少 Python 依賴（工具錯誤，不算違反 schema）。
+
+`script/lint/param_no_default.sh <dir>...`：掃描各目錄下的 `*.rs`，找出寫入參數預設值的 rclrs 0.8 `ParameterBuilder` 方法呼叫（`.default(`、`.default_from_iter(`、`.default_string_array(`）。比對前先把註解（`//`、巢狀 `/* */`）與字串、字元常值（含 `b""`、`r""`、`r#""#`、`br#""#`）清空。
+
+結束碼：0 乾淨；1 有違規（每行印 `<file>:<line>: <原因>`）；2 沒有參數、路徑不存在，或 find／awk 出錯（出錯時不當成乾淨）。
+
+已知限制：
+- 純文字比對：任何 `.default(` 方法呼叫都算，即使型別不是 `ParameterBuilder`。
+- `.` 與方法名稱必須在同一行。
+- 以位元組處理：非 ASCII 的字元常值（例如 `'中'`）會被當成 lifetime，只有在剛好遮住或偽造出一個比對時才有影響。
+- 只認方法呼叫語法：`ParameterBuilder::default(b, v)` 抓不到。
+- `.discriminate(...)` 的 closure 不檢查（尚未決定）。
+
 ## FAILED 原因
 
 FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點（沒有質心可算）。`compute` 失敗時回傳 `GeometryError`，其 `Display` 文字即 FAILED 的說明（含相關數字）：
@@ -229,7 +274,19 @@ just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 nod
 just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 ```
 
-映像是 `Dockerfile` 的 `devel-test` stage：`devel-base`（共用映像＋vision_interfaces＋PyYAML／jsonschema）→ `devel` → `devel-test`（從 base 的 test-tools 映像複製 bats）。`TEST_TOOLS_IMAGE` 由 `.base/script/ci/testtools_image.sh` 依 `.base/.version` 算出，並帶 `--build-context base=<repo>/.base`，與 CI 相同。
+映像是 `Dockerfile` 的 `devel-test` stage：`devel-base`（共用映像＋vision_interfaces＋PyYAML／jsonschema）→ `devel` → `devel-test`（從 base 的 test-tools 映像複製 bats）。`TEST_TOOLS_IMAGE` 由 `.base/script/ci/testtools_image.sh` 依 `.base/.version` 算出，並帶 `--build-context base=<repo>/.base`，與 CI 相同。`TEST_TOOLS_IMAGE` 在 Dockerfile 裡沒有預設值，因為 test-tools 的 tag 跟著 base 的版本走。
+
+- `just _run <cmd>`：在測試映像內執行指令，模組目錄掛在 `/work`，經 `script/in_env.sh` 先 source ROS 2 Humble、`/opt/vision_interfaces` 與 `/opt/pipeline_scheduler_msgs`（`setup.bash` 不相容 `set -u`，所以在 `set -u` 之前 source）。rclrs 的 build script 只在 `ROS_DISTRO` 改變時重跑，`AMENT_PREFIX_PATH` 改變時不會；介面套件加入前建置的 `target/` 會留下缺少該套件的連結清單（`ld: cannot find -l<pkg>__rosidl_*`）。因此 `in_env.sh` 把 `AMENT_PREFIX_PATH` 記在 `target/.ament_prefix_path`，值改變時先 `cargo clean -p rclrs -p ros-env`。
+- `script/test.sh`：先跑 `cargo test --workspace --no-fail-fast`，再跑 `bats test/bats`；兩者都一定會跑，任一失敗則結束碼非 0。
+- workspace 的 `rust-version = "1.85"` 是 rclrs 0.8 的 MSRV，ros_node-rs 映像釘同一版工具鏈。`ros-env` 提供目前 source 的 ROS 安裝所產生的介面 crate（`ros_env::<pkg>`，例如 sensor_msgs、vision_interfaces）。
+- `cargo ament-build` 依 `ros/Cargo.toml` 的 `install_to_share` 把 `share/config`、`../schema`、`../launch` 複製到 `share/mask_geometry_ros/`。`ros/share/config/` 只放指向頂層 `config/*.param.yaml` 的 symlink（複製時會跟隨），所以只安裝這些參數檔。
+- `test/bats/e2e_client.py`（rclpy）在端到端測試中扮演排程器：
+  - `run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s>`：送出 8x6 的 `Frame`（16UC1 深度、內參 K）與同 request_id 的 `SegmentationResult`。
+    - scenario：`valid`（1500 mm 牆面，instance 7 為中央 4x4）、`invalid`（全部深度為 0）、`partial`（第 0 列無深度；instance 3 為第 0 列，instance 7 為中央 4x4）、`empty`（沒有 instance）。
+    - order：`data-first`、`cmd-first`（ONCE 先送，1 秒後送資料）、`data-only`（不送指令）。
+    - 輸出一行 JSON，列出 `<wait s>` 內收到的 `StepStatus` 與 `ObjectGeometryArray`。
+  - `wiring <node fqn> <sched> <step> <port> <topic> <wait s>`：發一則只有一筆的 `Wiring`（transient local），回報 node 是否在 `<topic>` 發布（`{"rewired": true|false}`）。
+  - 用法錯誤（子指令或參數個數不對）時印出兩行 usage 到 stderr，結束碼為 2；30 秒內 endpoint 沒有配對上時結束碼也是 2。
 
 CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Dockerfile（amd64、arm64），必要 check `gate` 再跑 repo 根目錄的 `just test`（含本模組的 `just test`）與 `just lint`（含本模組的 `just lint`）。詳見 [repo README〈測試與 CI〉](../../README.md#測試與-ci)。
 

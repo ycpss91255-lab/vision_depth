@@ -1,13 +1,8 @@
-//! G1: `centroid_source` selects the centroid of all valid points (default)
-//! or of the plane inliers; without a plane it falls back to all valid points.
 mod common;
 
 use common::*;
 use mask_geometry_core::{compute, CentroidSource, DepthImage, Mask, PlaneStatus, Point3};
 
-/// Tilted plane, 2 mm noise, 20% of points pushed 0.3..0.6 m farther along
-/// their ray (all on the far side, so the two centroids clearly differ).
-/// Returns (mask, depth, true normal, true d).
 fn plane_with_far_outliers() -> (Mask, DepthImage, Point3, f64) {
     let k = intrinsics();
     let (n, d) = plane_through(p3(0.3, -0.2, -1.0), p3(0.0, 0.0, 1.2));
@@ -24,7 +19,6 @@ fn plane_with_far_outliers() -> (Mask, DepthImage, Point3, f64) {
     (full_mask(W, H), depth, n, d)
 }
 
-/// Test-side inlier set: valid points within the threshold of the TRUE plane.
 fn true_inliers(pts: &[Point3], n: Point3, d: f64, thr: f64) -> Vec<Point3> {
     pts.iter()
         .copied()
@@ -62,12 +56,9 @@ fn plane_inliers_centroid_excludes_outliers() {
         "centroid {:?} must not be the all-valid centroid {c_all:?}",
         g.centroid
     );
-    // the outliers are still in the point cloud
     assert_eq!(g.points, all, "points include outliers");
 }
 
-/// On an exact plane with far outliers the inlier set is unambiguous, so the
-/// plane-inlier centroid matches to rounding.
 #[test]
 fn plane_inliers_centroid_exact_on_fronto_plane() {
     let k = intrinsics();
@@ -91,7 +82,6 @@ fn plane_inliers_centroid_exact_on_fronto_plane() {
     assert_point_close(g.centroid, centroid(&inl), 1e-9, "plane-inlier centroid");
 }
 
-/// Same scene with the default source: centroid of all valid points.
 #[test]
 fn all_valid_centroid_includes_outliers() {
     let k = intrinsics();
@@ -106,8 +96,6 @@ fn all_valid_centroid_includes_outliers() {
     assert_eq!(g.centroid_source, CentroidSource::AllValid);
     assert_point_close(g.centroid, centroid(&all), 1e-9, "all-valid centroid");
 }
-
-// ---------- fallback when no plane is available ----------
 
 #[test]
 fn plane_inliers_falls_back_to_all_valid_when_fit_disabled() {

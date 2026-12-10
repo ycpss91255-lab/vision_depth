@@ -1,16 +1,3 @@
-//! module.toml (pipeline_scheduler doc/contract.md §2) and the repo param
-//! file config/mask_geometry.param.yaml agree with each other and with
-//! the node (doc/node-spec.md: "port 與 module.toml 一致").
-//!
-//! module.toml is parsed with the scheduler's own parser
-//! (`pipeline_scheduler_contract::ModuleSpec`, tag v0.1.1).
-//!
-//! Expected ports:
-//!   input  frame         vision_interfaces/msg/Frame
-//!   input  segmentation  vision_interfaces/msg/SegmentationResult
-//!   output geometry      vision_interfaces/msg/ObjectGeometryArray
-//! No request parameters.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -27,7 +14,6 @@ fn module_spec() -> ModuleSpec {
     ModuleSpec::from_toml_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// `/**` -> `ros__parameters` of the repo param file.
 fn ros_parameters() -> Value {
     let path = common::module_dir().join("config/mask_geometry.param.yaml");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -43,7 +29,6 @@ fn port(name: &str, ty: &str) -> Port {
     }
 }
 
-/// Keys of the mapping at `v`, or panic naming `what`.
 fn keys(v: &Value, what: &str) -> BTreeSet<String> {
     v.as_mapping()
         .unwrap_or_else(|| panic!("{what} is not a mapping: {v:?}"))
@@ -137,8 +122,6 @@ fn param_file_has_qos_for_every_port() {
     }
 }
 
-/// A double parameter: written as a YAML float (`10.0`, not `10`), or ROS
-/// loads it as an integer and declaring it as f64 fails.
 fn f(p: &Value, k: &str) -> f64 {
     assert!(p[k].is_f64(), "{k} is not a YAML float: {:?}", p[k]);
     p[k].as_f64().expect("float")
@@ -169,14 +152,9 @@ fn param_file_core_parameters_are_complete_and_valid() {
             .to_string(),
     };
     let params = core_params(&values).unwrap_or_else(|e| panic!("repo param file: {e}"));
-    // Decision 2026-12-08 B (G1): all_valid is the default.
     assert_eq!(params.centroid_source, CentroidSource::AllValid);
 }
 
-/// Scheduler integration parameters (pipeline_scheduler v0.1.1
-/// doc/contract.md §4 rule 8-9, §5.1): all four have a value in the repo
-/// param file (no default in code); the deployment param file overrides
-/// scheduler.step / scheduler.node.
 #[test]
 fn param_file_scheduler_parameters() {
     let p = ros_parameters();
@@ -211,7 +189,6 @@ fn param_file_scheduler_parameters() {
     );
 }
 
-/// Repo defaults (dep-lead 2026-12-09); deployments override step / node.
 #[test]
 fn param_file_scheduler_defaults() {
     let s = &ros_parameters()["scheduler"];
@@ -221,9 +198,6 @@ fn param_file_scheduler_defaults() {
     assert_eq!(s["input_buffer"].as_i64(), Some(8));
 }
 
-/// The package pairs frame and segmentation by request_id
-/// (StepNode::paired_input, contract §5.3) with scheduler.input_buffer;
-/// the node's own pairing parameter is gone.
 #[test]
 fn param_file_has_no_own_pairing_parameter() {
     let p = ros_parameters();

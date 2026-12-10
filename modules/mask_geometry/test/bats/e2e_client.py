@@ -1,33 +1,3 @@
-"""End-to-end client for 04_e2e.bats (rclpy; runs in the module test image).
-
-Plays the scheduler for one running mask_geometry node (pipeline_scheduler
-v0.1.1 doc/contract.md §1.2-1.5, §5): sends StepCommand on
-<sched>/step_command, records StepStatus from <sched>/step_status and the
-ObjectGeometryArray on the node's output; sends the request's data itself:
-a Frame (8x6, 16UC1 depth, CameraInfo K) and a SegmentationResult with the
-same request_id.
-
-Usage:
-  e2e_client.py run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s>
-    scenario: valid    wall at 1500 mm, instance 7 = 4x4 rectangle at the centre
-              invalid  depth 0 everywhere, same instance 7
-              partial  row v=0 has no depth; instance 3 = row 0 (8 px, no
-                       depth), instance 7 = the 4x4 rectangle
-              empty    wall at 1500 mm, no instance
-    order:    data-first  data, then the ONCE command
-              cmd-first   the ONCE command, then (after 1 s) the data
-              data-only   data, no command
-    Prints one JSON line: {"statuses": [{request_id, step, state, detail}],
-    "arrays": [{request_id, geometries: [{prompt_name, instance_id,
-    centroid, coef, n_points}]}]} with what arrived within <wait s> after
-    the last message was sent.
-  e2e_client.py wiring <node fqn> <sched> <step> <port> <topic> <wait s>
-    Publishes a Wiring (transient local) with one entry and reports whether
-    node <node fqn> publishes on <topic> within <wait s>:
-    {"rewired": true|false}.
-Exit 0 unless setup failed (endpoints not matched within 30 s: exit 2).
-"""
-
 import json
 import struct
 import sys
@@ -42,8 +12,8 @@ from vision_interfaces.msg import (Frame, Instance, ObjectGeometryArray,
 
 W, H = 8, 6
 FX = FY = 500.0
-CX, CY = 3.5, 2.5            # principal point at the image centre
-RECT_U, RECT_V = range(2, 6), range(1, 5)   # 4x4, centred on (CX, CY)
+CX, CY = 3.5, 2.5
+RECT_U, RECT_V = range(2, 6), range(1, 5)
 PROMPT = "A"
 
 
@@ -195,7 +165,8 @@ def main(argv):
             return run(node, argv[1:])
         if argv[0] == "wiring" and len(argv) == 7:
             return wiring(node, argv[1:])
-        print(__doc__, file=sys.stderr)
+        print("usage: e2e_client.py run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s>\n"
+              "       e2e_client.py wiring <node fqn> <sched> <step> <port> <topic> <wait s>", file=sys.stderr)
         return 2
     finally:
         node.destroy_node()

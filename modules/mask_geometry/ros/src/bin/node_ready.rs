@@ -1,9 +1,3 @@
-//! Health check: `node_ready <node full name>` exits 0 when the node's
-//! ready file holds the PID of a live process with a matching start time,
-//! 1 otherwise, 2 on a usage error (-h / --help, no or several arguments,
-//! an empty name) (doc/node-spec.md, "就緒與健康檢查"). Reads local state
-//! only, no ROS graph query, so it is fast enough for a Docker healthcheck.
-
 use std::process::ExitCode;
 
 use mask_geometry_ros::ready;

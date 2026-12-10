@@ -1,17 +1,3 @@
-//! Frame.depth (sensor_msgs/Image) -> core `DepthImage` in metres
-//! (decision 2026-12-08 C/G3; vision_interfaces v0.1.0 Frame.md).
-//!
-//! Interface under test (`mask_geometry_ros::convert`):
-//!   `depth_image(&Image) -> Result<DepthImage, ConvertError>`
-//!   - 16UC1: millimetres -> metres (value / 1000); 0 stays 0 (the core
-//!     treats 0 as "no reading").
-//!   - 32FC1: metres, copied as is (NaN / inf / 0 kept; the core rejects them).
-//!   - Rows are read with `step` (row padding ignored); `is_bigendian`
-//!     is honoured.
-//!   - Any other encoding, a `step` smaller than a row, or `data` shorter
-//!     than `step * height`: `Err`, whose Display names the problem
-//!     (the encoding for an unsupported one). Never panics.
-
 mod common;
 
 use common::{depth_16uc1, depth_32fc1};
@@ -26,7 +12,6 @@ fn depth_16uc1_millimetres_become_metres() {
     let want = [0.0f32, 0.001, 1.0, 1.5, 65.535, 0.25];
     assert_eq!(d.data.len(), want.len());
     for (i, (got, want)) in d.data.iter().zip(want).enumerate() {
-        // Relative: f32 near 65 m has a step of about 8e-6.
         assert!(
             (got - want).abs() <= 1e-6 * want.abs().max(1.0),
             "pixel {i}: got {got}, want {want}"
@@ -113,6 +98,6 @@ fn short_data_is_an_error_not_a_panic() {
 #[test]
 fn step_smaller_than_a_row_is_an_error() {
     let mut img = depth_16uc1(3, 2, &[1000; 6], 0);
-    img.step = 5; // a row needs 6 bytes
+    img.step = 5;
     assert!(depth_image(&img).is_err(), "step 5 < 6 accepted");
 }

@@ -1,15 +1,4 @@
 #!/usr/bin/env bats
-# Parameters of node mask_geometry (doc/node-spec.md "參數"; issue #1
-# 共同規範: defaults only in config/<node>.param.yaml, validated by a schema).
-#
-#   - config/mask_geometry.param.yaml passes schema/mask_geometry.schema.json
-#     (script/lint/param_schema.sh, copied from the template).
-#   - The schema requires every core parameter, the topics and the QoS of
-#     each port, and rejects bad values and unknown keys.
-#   - No parameter default in code (script/lint/param_no_default.sh over
-#     core/ and ros/).
-#   - The core crate depends on nothing from ROS (doc/node-spec.md
-#     "核心與外層").
 
 setup() {
   load test_helper
@@ -18,8 +7,6 @@ setup() {
   SCHEMA="${MG_SRC}/schema/mask_geometry.schema.json"
 }
 
-# bad <dotted.name> [<yaml value>]: a copy of the repo param file with one
-# parameter changed (or removed); the schema must reject it, naming the key.
 bad() {
   local out="${BATS_TEST_TMPDIR}/bad.param.yaml"
   param_edit "${CONFIG}" "${out}" "$@"
@@ -88,8 +75,8 @@ bad() {
 @test "schema: scheduler.* (pipeline_scheduler v0.1.1 contract §4, §5.1)" {
   bad scheduler.step '""'
   bad scheduler.step 3
-  bad scheduler.node '"pipeline_scheduler"'     # not absolute
-  bad scheduler.node '"/vision/"'               # ends with /
+  bad scheduler.node '"pipeline_scheduler"'
+  bad scheduler.node '"/vision/"'
   bad scheduler.node '"/"'
   bad scheduler.wiring.enabled '"true"'
   bad scheduler.wiring.enabled 1
