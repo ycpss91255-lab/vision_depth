@@ -1,12 +1,10 @@
 [workspace]
-# ros_node-rs layout: pure-Rust core + ROS 2 outer layer (rclrs).
 members = ["core", "ros"]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-# rclrs 0.8's MSRV; the ros_node-rs image pins the same toolchain.
 rust-version = "1.85"
 license = "Apache-2.0"
 publish = false
@@ -16,6 +14,4 @@ mask_geometry_core = { path = "core" }
 rclrs = "0.8"
 libc = "0.2"
 log = { version = "0.4", features = ["std"] }
-# Generated interface crates of the sourced ROS install (sensor_msgs,
-# vision_interfaces, ...), as ros_env::<pkg>.
 ros-env = "0.3"

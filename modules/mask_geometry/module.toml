@@ -1,6 +1,3 @@
-# Scheduler contract of this module (pipeline_scheduler doc/contract.md §2).
-# Ports match topics.input.<port> / topics.output.<port> of
-# config/mask_geometry.param.yaml.
 [module]
 name = "mask_geometry"
 
