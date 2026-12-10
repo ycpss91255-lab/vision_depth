@@ -12,7 +12,6 @@ import sys
 
 OK, INVALID, ERROR = 0, 1, 2
 
-# A missing dependency is a tool error (2), not a schema violation (1).
 try:
     import jsonschema
     import yaml

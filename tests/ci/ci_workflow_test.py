@@ -49,7 +49,6 @@ BASE_VERSION = "v0.43.0-rc9"
 WORKER = "ycpss91255-lab/base/.github/workflows/build-worker.yaml@" + BASE_VERSION
 RUST_BASE = "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"
 MAIN = ".github/workflows/main.yaml"
-# Names the default image rules give every repo under the workspace.
 SHARED_NAMES = {"vision", "vision_ws", "src", "ros_node-rs", "base", "template"}
 
 results = []
@@ -58,7 +57,7 @@ results = []
 def check(desc, fn):
     try:
         ok, why = fn()
-    except Exception as e:  # a missing file or key is a failure, not a crash
+    except Exception as e:
         ok, why = False, "%s: %s" % (type(e).__name__, e)
     results.append(ok)
     print("%s  %s%s" % ("PASS" if ok else "FAIL", desc, "" if ok or not why else "\n      " + why))
@@ -73,7 +72,6 @@ def load_main():
 
 
 def triggers(wf):
-    # PyYAML (YAML 1.1) reads the key `on` as True.
     on = wf.get("on", wf.get(True))
     if isinstance(on, str):
         return {on: None}
@@ -109,8 +107,6 @@ def matrix_var(expr):
     m = re.search(r"\$\{\{\s*matrix\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}", str(expr))
     return m.group(1) if m else None
 
-
-# ---- main.yaml ---------------------------------------------------------------
 
 def t_main_exists():
     wf = load_main()
@@ -159,7 +155,6 @@ def t_build_matrix_is_modules():
     if var is None:
         return False, "with.context_path does not use a matrix value"
     if isinstance(matrix, str):
-        # Computed by another job: ${{ fromJSON(needs.<job>.outputs.<x>) }}.
         m = re.search(r"needs\.([A-Za-z0-9_-]+)\.outputs", matrix)
         if not m:
             return False, "matrix %r is neither a list nor needs.<job>.outputs" % matrix
@@ -230,8 +225,6 @@ def t_gate_steps():
     return not errs, "; ".join(errs)
 
 
-# ---- repo files --------------------------------------------------------------
-
 def t_base_version():
     with open(".base/.version", encoding="utf-8") as f:
         v = f.read().strip()
@@ -267,7 +260,6 @@ def t_root_justfile():
 PROBE_MODULE = "zz_ci_probe_module"
 
 STUB = """#!/bin/sh
-# Stub: log the call (cwd, then each argument on its own line), succeed.
 { echo "CALL $(pwd)"; for a in "$@"; do echo "ARG $a"; done; echo END; } >> "$CALL_LOG"
 """
 
@@ -395,8 +387,6 @@ def t_root_recipes_cover_modules():
                         "check: list modules/* instead of naming them)" % (recipe, recipe, missed, PROBE_MODULE))
     return not errs, "; ".join(errs)
 
-
-# ---- module Dockerfiles --------------------------------------------------------
 
 def stages(text):
     """[(base, name)] of every `FROM <base> AS <name>`; ARG defaults before

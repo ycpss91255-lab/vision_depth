@@ -42,8 +42,8 @@ from vision_interfaces.msg import (Frame, Instance, ObjectGeometryArray,
 
 W, H = 8, 6
 FX = FY = 500.0
-CX, CY = 3.5, 2.5            # principal point at the image centre
-RECT_U, RECT_V = range(2, 6), range(1, 5)   # 4x4, centred on (CX, CY)
+CX, CY = 3.5, 2.5
+RECT_U, RECT_V = range(2, 6), range(1, 5)
 PROMPT = "A"
 
 
