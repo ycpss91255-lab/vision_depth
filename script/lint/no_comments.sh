@@ -178,8 +178,10 @@ files() {
 
 files "$@" | {
 	rc=0
+	seen=0
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
+		seen=1
 		lang=$(lang_of "$f")
 		[ "$lang" = skip ] && continue
 		if [ ! -f "$f" ]; then
@@ -202,5 +204,9 @@ files "$@" | {
 			rc=2
 		fi
 	done
+	if [ "$seen" -eq 0 ]; then
+		echo "$0: empty file list" >&2
+		exit 2
+	fi
 	exit "$rc"
 }
