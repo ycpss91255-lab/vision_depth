@@ -423,6 +423,30 @@ def t_copy_sources_in_context():
     return not errs, "; ".join(errs)
 
 
+def docker_runs(path):
+    with open(path, encoding="utf-8") as fh:
+        text = re.sub(r"\\\n", " ", fh.read())
+    out = []
+    for line in text.splitlines():
+        for m in re.finditer(r"\bdocker\s+run\b", line):
+            out.append(re.split(r"\s(?:&&|\|\||;|\|)\s", line[m.end():])[0])
+    return out
+
+
+def t_docker_run_network_none():
+    files = ["justfile"] + sorted(glob.glob("modules/*/justfile"))
+    errs = []
+    total = 0
+    for f in files:
+        for args in docker_runs(f):
+            total += 1
+            if not re.search(r"(^|\s)--network(\s+|=)none(\s|$)", args):
+                errs.append("%s: docker run %s" % (f, " ".join(args.split())[:60]))
+    if not total:
+        return False, "no docker run in %s" % files
+    return not errs, "docker run without --network none: %s" % "; ".join(errs)
+
+
 CHECKS = [
     ("main.yaml exists and has jobs", t_main_exists),
     ("main.yaml triggers: push (main), pull_request, merge_group", t_triggers),
@@ -442,6 +466,7 @@ CHECKS = [
     ("module Dockerfiles: devel, devel-test FROM devel, test-tools, runtime pair", t_stages),
     ("module Dockerfiles build on " + RUST_BASE, t_rust_base),
     ("module Dockerfiles: COPY sources exist in the module build context", t_copy_sources_in_context),
+    ("every docker run in the root and modules/*/justfile has --network none", t_docker_run_network_none),
 ]
 
 if __name__ == "__main__":
