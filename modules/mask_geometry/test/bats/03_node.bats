@@ -1,25 +1,4 @@
 #!/usr/bin/env bats
-# Node-level specs of mask_geometry, adapted from the ros_node-rs template
-# (test/bats/unit/06_example_node, 07_param_layers_qos, 10_ready) per
-# template README step 5: node mask_geometry, ROS package mask_geometry_ros.
-#
-#   - colcon builds package mask_geometry_ros with executables
-#     mask_geometry and node_ready (lib/mask_geometry_ros/).
-#   - The launch file starts the node; node_ready /t/mask_geometry then
-#     returns 0 (ready file <dir>/t.mask_geometry holds "<pid> <starttime>").
-#   - Endpoints with the repo param file (namespace /t):
-#       sub /t/mask_geometry/input/frame          vision_interfaces/msg/Frame
-#       sub /t/mask_geometry/input/segmentation   vision_interfaces/msg/SegmentationResult
-#       pub /t/mask_geometry/output/geometry      vision_interfaces/msg/ObjectGeometryArray
-#   - plus the scheduler endpoints (pipeline_scheduler v0.1.1 contract
-#     §1.5, §4 rule 9): sub <scheduler.node>/step_command and /wiring,
-#     pub <scheduler.node>/step_status.
-#   - -p topics.input.frame:=/a renames that input.
-#   - A missing mandatory parameter: the node exits non-zero naming it, and
-#     deletes a stale ready file first.
-#   - SIGINT: normal exit, ready file deleted.
-#
-# Every command runs under a timeout.
 
 READY_NAME=t.mask_geometry
 
@@ -48,7 +27,6 @@ require_ready_bin() {
   [[ -x "${READY_BIN}" ]] || { echo "not installed: ${READY_BIN}"; return 1; }
 }
 
-# proc_starttime <pid>: field 22 of /proc/<pid>/stat.
 proc_starttime() {
   sed 's/.*) //' "/proc/$1/stat" | awk '{print $20}'
 }
@@ -68,12 +46,10 @@ wait_gone() {
   return 1
 }
 
-# PID of the running mask_geometry process (not ros2 run / ros2 launch).
 node_proc_pid() {
   pgrep -f -- "/lib/${PKG}/${NODE_NAME}( |$)" | head -n 1
 }
 
-# wait_ready: poll node_ready /t/mask_geometry until it returns 0 (~30 s).
 wait_ready() {
   for _ in $(seq 1 30); do
     if ! alive "${NODE_PID}"; then

@@ -1,26 +1,10 @@
 #!/usr/bin/env bats
-# Names and files of node mask_geometry (template README "從範本建立 node
-# repo" step 3; coordinator: package / crate names unique system-wide).
-#
-#   - ROS package and ros crate: mask_geometry_ros (ros/package.xml,
-#     ros/Cargo.toml); core crate: mask_geometry_core.
-#   - Executables (bin targets of the ros crate): mask_geometry
-#     (ros/src/main.rs) and node_ready (ros/src/bin/node_ready.rs).
-#   - launch/mask_geometry.launch.xml: every <node> is pkg mask_geometry_ros,
-#     exec mask_geometry, name mask_geometry; it loads
-#     $(find-pkg-share mask_geometry_ros)/config/mask_geometry.param.yaml
-#     and, after it, the optional launch argument deploy_param_file.
-#   - ros/share/config/mask_geometry.param.yaml is a symlink to
-#     ../../../config/mask_geometry.param.yaml (installed by ament-build).
-#   - module.toml exists (its content: ros/tests/module_contract.rs).
-# Text checks only; 03_node.bats builds and runs the node.
 
 setup() {
   load test_helper
   LAUNCH="${MG_SRC}/launch/mask_geometry.launch.xml"
 }
 
-# cargo metadata of the module workspace.
 metadata() {
   (cd "${MG_SRC}" && cargo metadata --format-version 1 --no-deps)
 }

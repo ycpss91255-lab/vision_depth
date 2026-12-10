@@ -1,28 +1,4 @@
 #!/usr/bin/env bats
-# End to end under the scheduler (pipeline_scheduler v0.1.1 doc/contract.md
-# §1.2-1.5, §4, §5): the launched node runs as step `depth` of a scheduler
-# /sched_t/pipeline_scheduler (deployment param file). test/bats/e2e_client.py
-# plays the scheduler: it sends StepCommand ONCE, records StepStatus, and
-# sends the request's Frame + SegmentationResult itself.
-#
-#   - ONCE, wall at 1.5 m (fx = fy = 500, principal point at the centre),
-#     a 4x4 instance 7: STARTED then DONE (detail empty), and one
-#     ObjectGeometryArray: prompt_name A, instance_id 7, 16 points,
-#     centroid (0, 0, 1.5), plane coef (0, 0, -1, 1.5). Same when the
-#     command arrives before the data (the package pairs by request_id).
-#   - Only invalid depth: STARTED then FAILED, detail lists A/7 and the
-#     reason; no ObjectGeometryArray; the node log names request_id, FAILED
-#     and the port output/geometry.
-#   - One object skipped: DONE, an array holding instance 7 only, and a
-#     node log line with the request_id and
-#     "skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)".
-#     The same text is DONE's detail (StepRequest::done_with, v0.1.1).
-#   - No instance: FAILED, detail mentions "no instance"; no array.
-#   - A command for another step: ignored (no StepStatus, no array).
-#   - Data without a command: no array (the node only works when commanded).
-#   - scheduler.wiring.enabled: true -> a Wiring entry for (depth, geometry)
-#     moves the output to the announced topic; false -> ignored.
-# Replaces the earlier e2e test where data alone produced an output.
 
 SCHED=/sched_t/pipeline_scheduler
 STEP=depth
@@ -44,7 +20,6 @@ teardown() {
   node_teardown
 }
 
-# deploy_params <wiring enabled>: deployment param file -> stdout path.
 deploy_params() {
   local f="${BATS_TEST_TMPDIR}/deploy.param.yaml"
   cat >"${f}" <<YAML
@@ -63,7 +38,6 @@ start_step_node() {
   start_launch "deploy_param_file:=$(deploy_params "${1:-true}")"
 }
 
-# client <cmd step> <request_id> <scenario> <order> <wait s>: sets RESULT.
 client() {
   run timeout --kill-after=5 90 python3 "${CLIENT}" run "${NODE}" "${SCHED}" "$@"
   echo "client $*: exit=${status}"
@@ -72,7 +46,6 @@ client() {
   RESULT="$(tail -n 1 <<<"${output}")"
 }
 
-# check <python expression over r = RESULT>; r["statuses"], r["arrays"].
 check() {
   python3 - "${RESULT}" "$1" <<'PY'
 import json, sys
