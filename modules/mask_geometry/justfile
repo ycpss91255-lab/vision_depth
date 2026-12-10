@@ -8,9 +8,15 @@ _image:
         --build-context base="{{base_dir}}" \
         -f "{{root}}/Dockerfile" "{{root}}" >/dev/null
 
-_run +args: _image
+_fetch: _image
     docker run --rm -u "$(id -u):$(id -g)" \
+        -e HOME=/tmp/home -e CARGO_HOME=/work/.cargo-home \
+        -v "{{root}}:/work" -w /work {{image}} cargo fetch --locked
+
+_run +args: _fetch
+    docker run --rm --network none -u "$(id -u):$(id -g)" \
         -e HOME=/tmp/home -e CARGO_HOME=/work/.cargo-home -e CARGO_TARGET_DIR=/work/target \
+        -e CARGO_NET_OFFLINE=true \
         -v "{{root}}:/work" -w /work {{image}} script/in_env.sh {{args}}
 
 test:
