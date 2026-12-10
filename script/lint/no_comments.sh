@@ -3,7 +3,7 @@ set -u
 
 AWK_RS='
 function report(text) {
-	if (text ~ /SPDX-License-Identifier:/) return
+	if (text ~ /^(\/\/|\/\*)[ \t]*SPDX-License-Identifier:/) return
 	print FILENAME ":" FNR ": " text
 	found = 1
 }
@@ -53,7 +53,7 @@ END { exit found }
 
 AWK_HASH='
 function report(text) {
-	if (text ~ /SPDX-License-Identifier:/) return
+	if (text ~ /^#[ \t]*SPDX-License-Identifier:/) return
 	if (mode == "sh" && text ~ /^#[ \t]*bats[ \t]+(test_tags|file_tags)=/) return
 	print FILENAME ":" FNR ": " text
 	found = 1
@@ -119,7 +119,7 @@ END { exit found }
 
 AWK_XML='
 function report(text) {
-	if (text ~ /SPDX-License-Identifier:/) return
+	if (text ~ /^<!--[ \t]*SPDX-License-Identifier:/) return
 	print FILENAME ":" FNR ": " text
 	found = 1
 }
