@@ -1,6 +1,3 @@
-//! Deterministic, dependency-free PRNG for RANSAC sampling.
-
-/// SplitMix64.
 pub(crate) struct SplitMix64(u64);
 
 impl SplitMix64 {
@@ -16,7 +13,6 @@ impl SplitMix64 {
         z ^ (z >> 31)
     }
 
-    /// Index in `0..n` (`n > 0`); modulo bias is negligible for image-sized `n`.
     pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.next_u64() % n as u64) as usize
     }

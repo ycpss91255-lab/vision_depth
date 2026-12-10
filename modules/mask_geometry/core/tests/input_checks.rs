@@ -1,14 +1,9 @@
-//! Round 2 (A, B): malformed inputs are reported as errors, never panics.
 mod common;
 
 use common::*;
 use mask_geometry_core::{compute, GeometryError, Intrinsics};
 
-/// A named mutation of the baseline intrinsics (alias only for clippy's
-/// `type_complexity`).
 type IntrinsicsCase = (&'static str, fn(&mut Intrinsics));
-
-// ---------- A: data length vs width*height ----------
 
 #[test]
 fn mask_data_shorter_than_width_times_height_is_reported() {
@@ -88,8 +83,6 @@ fn depth_data_longer_than_width_times_height_is_reported() {
     );
 }
 
-// ---------- B: intrinsics ----------
-
 #[test]
 fn invalid_intrinsics_are_rejected() {
     let p = params();
@@ -122,7 +115,6 @@ fn invalid_intrinsics_are_rejected() {
     }
 }
 
-/// Principal point may legitimately lie outside the image (finite, any sign).
 #[test]
 fn finite_principal_point_outside_image_is_accepted() {
     let p = params();

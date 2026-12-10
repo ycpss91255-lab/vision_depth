@@ -1,10 +1,5 @@
-//! Input checks done by `compute` before any pixel is indexed, so malformed
-//! input becomes a `GeometryError` instead of a panic.
-
 use crate::{DepthImage, GeometryError, Intrinsics, Mask};
 
-/// Check, in this order: intrinsics, mask/depth `(width, height)` agreement,
-/// then each `data.len() == width * height` (mask first, then depth).
 pub(crate) fn check_inputs(
     mask: &Mask,
     depth: &DepthImage,
@@ -21,9 +16,6 @@ pub(crate) fn check_inputs(
     check_data_len("depth", depth.width, depth.height, depth.data.len())
 }
 
-/// `fx`, `fy` must be finite and positive; `cx`, `cy` only finite (a principal
-/// point outside the image is allowed). Anything else would make
-/// back-projection non-finite.
 fn check_intrinsics(k: &Intrinsics) -> Result<(), GeometryError> {
     for (name, f) in [("fx", k.fx), ("fy", k.fy)] {
         if !(f.is_finite() && f > 0.0) {
@@ -42,15 +34,12 @@ fn check_intrinsics(k: &Intrinsics) -> Result<(), GeometryError> {
     Ok(())
 }
 
-/// `actual` (a `data.len()`) must equal `width * height`.
 fn check_data_len(
     which: &'static str,
     width: usize,
     height: usize,
     actual: usize,
 ) -> Result<(), GeometryError> {
-    // An overflowing width*height can never match a real Vec; report it as
-    // usize::MAX.
     match width.checked_mul(height) {
         Some(expected) if expected == actual => Ok(()),
         expected => Err(GeometryError::DataLengthMismatch {
