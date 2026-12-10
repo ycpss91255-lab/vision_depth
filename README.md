@@ -48,12 +48,14 @@ just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數�
 - XML 的 `<!-- -->`。
 
 字串內的符號不算註解。保留：
-- 第一行的 shebang；
+- 第一行的 shebang，以及 justfile recipe 主體第一行縮排的 `#!`（shebang recipe）；
 - Dockerfile 開頭的 `# syntax=`／`# escape=`／`# check=`；
-- SPDX 授權行；
+- 以 SPDX 開頭的授權註解（`#`、`//`、`/*`、`<!--` 後面只隔空白就是 `SPDX-License-Identifier:`）；
 - bats 的 `# bats test_tags=`／`# bats file_tags=`。
 
-有註解時列出 `<file>:<line>: <註解>` 並以 1 結束。python 的 docstring 同樣不寫，但這個檢查不會抓。
+結束碼：0 沒有註解；1 有註解（列出 `<file>:<line>: <註解>`）；2 檔案清單為空、檔案不存在或掃描失敗。`lint-comments` 先取得 `git ls-files` 的結果，git 失敗時 recipe 直接失敗，不會以空清單誤報通過。
+
+python 的 docstring 同樣不寫，但這個檢查不會抓。工具指示註解也已清除：`# shellcheck disable=...` 與 Rust 的 `// SAFETY:` 目前沒有任何工具讀取（repo 沒有跑 shellcheck，clippy 也沒開 `undocumented_unsafe_blocks`）。日後若加入會讀它們的工具，要先調整這份規則。
 
 CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式（`.github/workflows/main.yaml`）：
 

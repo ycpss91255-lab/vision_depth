@@ -222,6 +222,8 @@ y = (v - cy) · z / fy
 
 `Params::validate()` 會檢查上述限制（NaN 一律拒絕），`compute` 一開始也會呼叫它。
 
+rclrs 在參數 handle 被 drop 時會 undeclare 該參數。因此 `Topic`、`PortQos` 與核心參數的 handle 必須在 node 執行期間一直保留；`main` 把它們留到 `spin` 返回之後。只取出值就丟掉 handle，參數會從 node 上消失。
+
 ### 參數檢查腳本
 
 `script/lint/param_schema.sh`（由 `param_schema.py` 實作，需要 python3＋PyYAML＋jsonschema，即測試映像）：以 JSON Schema（Autoware 風格，draft-07）驗證參數檔。
@@ -284,7 +286,7 @@ just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
     - order：`data-first`、`cmd-first`（ONCE 先送，1 秒後送資料）、`data-only`（不送指令）。
     - 輸出一行 JSON，列出 `<wait s>` 內收到的 `StepStatus` 與 `ObjectGeometryArray`。
   - `wiring <node fqn> <sched> <step> <port> <topic> <wait s>`：發一則只有一筆的 `Wiring`（transient local），回報 node 是否在 `<topic>` 發布（`{"rewired": true|false}`）。
-  - 30 秒內 endpoint 沒有配對上時結束碼為 2。
+  - 用法錯誤（子指令或參數個數不對）時印出兩行 usage 到 stderr，結束碼為 2；30 秒內 endpoint 沒有配對上時結束碼也是 2。
 
 CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Dockerfile（amd64、arm64），必要 check `gate` 再跑 repo 根目錄的 `just test`（含本模組的 `just test`）與 `just lint`（含本模組的 `just lint`）。詳見 [repo README〈測試與 CI〉](../../README.md#測試與-ci)。
 
