@@ -29,9 +29,31 @@ vision 系統的**深度模組集合**。輸入是 mask 加上深度影像，輸
 所有建置與測試都在 Docker 內跑。在 repo 根目錄：
 
 ```sh
-just test   # tests/ci/ci_workflow_test.py（CI 設定的靜態檢查），再跑每個模組的 just test
-just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數預設值）
+just test   # tests/ci/ci_workflow_test.py（CI 設定的靜態檢查）、tests/lint 的 bats，再跑每個模組的 just test
+just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數預設值），再跑禁止註解檢查
 ```
+
+`tests/ci/ci_workflow_test.py`（`python3 -I tests/ci/ci_workflow_test.py`，在 repo 根目錄執行，需要 PyYAML）逐項印出 PASS／FAIL，任一項失敗則結束碼為 1。檢查項目：
+- `main.yaml` 的觸發條件、`merge-group-trust`、`build` matrix 與 build-worker 參數、`gate` 的名稱、`if: always()`、`needs` 和步驟；
+- 舊的 `gate.yml` 已移除，`.base/.version` 的版本正確；
+- `setup.toml` 的第一條 image rule 是固定名稱；
+- 根目錄 `justfile` 的 `test`、`lint` 會跑每個 `modules/*/justfile`：用 stub 取代 `just`、`docker`，在系統暫存目錄的複本加一個探針模組實際執行 recipe，所以手寫的模組清單會漏掉探針；
+- 每個模組 Dockerfile 的 stage 結構、基底映像，以及 `COPY` 來源都在模組目錄內。
+
+### 禁止註解
+
+程式碼不寫註解，說明放在 commit 訊息與 README。`just lint` 的 `lint-comments` 以 `script/lint/no_comments.sh` 掃描 git 追蹤的檔案（`.base/` 除外），依副檔名判斷語言：
+- Rust 的 `//`、`/* */`；
+- shell／bats／bash、yaml、toml、python、justfile、Dockerfile 的 `#`；
+- XML 的 `<!-- -->`。
+
+字串內的符號不算註解。保留：
+- 第一行的 shebang；
+- Dockerfile 開頭的 `# syntax=`／`# escape=`／`# check=`；
+- SPDX 授權行；
+- bats 的 `# bats test_tags=`／`# bats file_tags=`。
+
+有註解時列出 `<file>:<line>: <註解>` 並以 1 結束。python 的 docstring 同樣不寫，但這個檢查不會抓。
 
 CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式（`.github/workflows/main.yaml`）：
 
@@ -40,6 +62,13 @@ CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式�
 | `merge-group-trust` | 告訴 build-worker merge queue 的 group 可信（只有 maintainer 能把 PR 放進 queue），讓 merge queue 上也會建置 |
 | `build`（matrix，每個模組一份） | 呼叫 base 的 `build-worker.yaml`（版本與 `.base/.version` 相同）：`context_path: modules/<模組>`、`image_name: <模組>`，在 amd64、arm64 上建置模組 Dockerfile 的 `devel-test` 與 `devel` stage（有 `runtime`／`runtime-test` 時也建置）；不推送映像 |
 | `gate` | **唯一的必要 check**，名稱就是 `gate`：不是 matrix、也不是 reusable workflow 呼叫（否則 check 名會變成 `gate (...)`／`gate / ...`）。`if: always()`，所以建置失敗、被取消或被跳過時 `gate` 會回報失敗，不會因為被跳過而被當成通過。它先確認 `needs` 的每個 job 都是 `success`，再跑根目錄的 `just test` 和 `just lint` |
+
+`merge-group-trust` 是 build-worker 的 `merge_group_same_repo` 唯一的來源。merge_group 事件的 payload 沒有 head repository，worker 的 fork 防護在 merge queue 上會跳過建置，除非呼叫端傳入 `'true'`（base#1587；該輸入預設 `'false'`）。只有 maintainer 能把 PR 放進 merge queue，所以 queue 裡的 group 可信。等 base#2592 在 `.base/dist/` 提供 `merge_group_trust.sh` 後，這個 job 的內容改成呼叫該檢查。`build` 只建置、不推送映像，所以呼叫時權限只給 `contents: read`。
+
+### setup.toml
+
+- 第一條 image rule 固定為 `string:vision_depth`。在 `<name>_ws` workspace 裡，預設規則（`suffix:_ws`）會解析成 `<name>`，那是 workspace 內每個 repo 都會共用的名稱。
+- 模組建立在 ros_node-rs 共用映像（ROS 2 Humble＋Rust）上。`[[build.args]]` 的 `BASE_IMAGE` 必須與每個模組 Dockerfile 的 `ARG BASE_IMAGE` 預設值相同，因為 base 的 build-worker 不讀這個檔案。
 
 ### build_contexts `base=.base`
 
