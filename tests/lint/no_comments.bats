@@ -176,6 +176,48 @@ EOF
   flags sub/justfile 2
 }
 
+@test "justfile: indented shebang on the first recipe body line is allowed" {
+  fx justfile <<'JUST'
+r:
+    #!/usr/bin/env bash
+    echo hi
+
+s:
+    #!/bin/sh
+    echo hi
+JUST
+  clean justfile
+}
+
+@test "justfile: indented #! after the first recipe body line is a comment" {
+  fx justfile <<'JUST'
+r:
+    echo hi
+    #!/usr/bin/env bash
+JUST
+  flags justfile 3
+}
+
+@test "justfile: comment after an indented heredoc is caught" {
+  fx justfile <<'JUST'
+r:
+    cat <<EOT
+    # body
+    EOT
+    # after
+JUST
+  flags justfile 5
+  [[ "${output}" != *"justfile:3:"* ]]
+}
+
+@test "shell: comment after arithmetic shift is caught" {
+  fx a.sh <<'SH'
+echo $((a<<b))
+# after
+SH
+  flags a.sh 2
+}
+
 @test "Dockerfile: comments caught, parser directives allowed" {
   fx Dockerfile <<'EOF'
 # syntax=docker/dockerfile:1
@@ -264,6 +306,15 @@ EOF
   clean a.sh a.yaml
 }
 
+@test "SPDX not at the start of a comment is a comment" {
+  printf 'echo\n# see SPDX-License-Identifier: MIT\n' | fx a.sh
+  flags a.sh 2
+  printf 'fn f() {}\n// see SPDX-License-Identifier: MIT\n' | fx a.rs
+  flags a.rs 2
+  printf '<a/>\n<!-- see SPDX-License-Identifier: MIT -->\n' | fx a.xml
+  flags a.xml 2
+}
+
 @test ".base/ is excluded" {
   printf '# vendored\n' | fx .base/x.sh
   printf '// vendored\n' | fx .base/y.rs
@@ -292,6 +343,13 @@ EOF
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"a.rs:1:"* ]]
   [[ "${output}" == *"a.sh:1:"* ]]
+}
+
+@test "empty file list exits 2" {
+  run sh -c "printf '' | sh '${LINT}'"
+  echo "exit=${status}"
+  echo "${output}"
+  [ "${status}" -eq 2 ]
 }
 
 @test "missing file exits 2" {
