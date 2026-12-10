@@ -63,7 +63,7 @@ FNR == 1 { q = ""; hd = ""; lead = 1; first = 0 }
 {
 	line = $0
 	if (hd != "") {
-		t = line; sub(/^\t+/, "", t)
+		t = line; if (mode == "just") sub(/^[ \t]+/, "", t); else sub(/^\t+/, "", t)
 		if (t == hd) hd = ""
 		next
 	}
