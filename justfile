@@ -19,5 +19,5 @@ test-lint:
         --entrypoint bats "$(bash "{{root}}/.base/script/ci/testtools_image.sh" "{{root}}/.base")" tests/lint
 
 lint-comments:
-    git -C "{{root}}" ls-files | docker run --rm -i -u "$(id -u):$(id -g)" -v "{{root}}:/repo:ro" -w /repo \
+    files="$(git -C "{{root}}" ls-files)" && printf '%s\n' "$files" | docker run --rm -i -u "$(id -u):$(id -g)" -v "{{root}}:/repo:ro" -w /repo \
         --entrypoint sh "$(bash "{{root}}/.base/script/ci/testtools_image.sh" "{{root}}/.base")" script/lint/no_comments.sh
