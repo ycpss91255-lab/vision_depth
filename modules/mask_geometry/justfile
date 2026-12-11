@@ -1,4 +1,4 @@
-image := "vision_depth-mask_geometry-test"
+image := "vision_depth-mask_geometry-test:" + `b="$(git symbolic-ref --short -q HEAD || git rev-parse --short HEAD)" && printf '%s' "$b" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-128`
 root := justfile_directory()
 base_dir := root / ".." / ".." / ".base"
 
@@ -20,9 +20,9 @@ _run +args: _fetch
         -v "{{root}}:/work" -w /work {{image}} script/in_env.sh {{args}}
 
 test:
-    just -f "{{root}}/justfile" _run script/test.sh
+    just -f "{{root}}/justfile" image={{quote(image)}} _run script/test.sh
 
 lint:
-    just -f "{{root}}/justfile" _run cargo clippy --workspace --all-targets -- -D warnings
-    just -f "{{root}}/justfile" _run cargo fmt --all -- --check
-    just -f "{{root}}/justfile" _run sh script/lint/param_no_default.sh core ros
+    just -f "{{root}}/justfile" image={{quote(image)}} _run cargo clippy --workspace --all-targets -- -D warnings
+    just -f "{{root}}/justfile" image={{quote(image)}} _run cargo fmt --all -- --check
+    just -f "{{root}}/justfile" image={{quote(image)}} _run sh script/lint/param_no_default.sh core ros
