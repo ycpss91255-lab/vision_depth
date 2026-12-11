@@ -1,4 +1,4 @@
-image := "vision_depth-mask_geometry-test:" + `b="$(git symbolic-ref --short -q HEAD || git rev-parse --short HEAD)" && printf '%s' "$b" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-128`
+image := "vision_depth-mask_geometry-test:" + `if b="$(git symbolic-ref --short -q HEAD)"; then printf '%s-%s' "$(printf '%s' "$b" | tr -c 'A-Za-z0-9_.-' '-' | sed 's/^[^A-Za-z0-9_]/_/' | cut -c1-119)" "$(printf '%s' "$b" | git hash-object --stdin | cut -c1-8)"; else git rev-parse --short HEAD; fi`
 root := justfile_directory()
 base_dir := root / ".." / ".." / ".base"
 
