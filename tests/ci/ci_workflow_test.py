@@ -468,7 +468,9 @@ def t_offline_runs_cargo_offline():
         "; ".join(errs))
 
 
-TAG_BRANCHES = ["main", "test/15-image-tag", "feat/Upper_Case.v2", "fix/a+b@c,d#e", "Long/" + "Branch-" * 30]
+TAG_BRANCHES = ["main", "test/15-image-tag", "feat/Upper_Case.v2", "fix/a+b@c,d#e", "Long/" + "Branch-" * 30,
+                "+x", "#x", '"q', "分支", "測試"]
+COLLIDE_BRANCHES = ["a/b", "a-b", "a{b", "long/" + "c" * 140 + "1", "long/" + "c" * 140 + "2"]
 OVERRIDE_TAG = "ci-probe-override:custom_tag"
 REPO_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 DOCKER_REF = re.compile(r"(?:%s)(?:/%s)*(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?" % (REPO_COMPONENT, REPO_COMPONENT))
@@ -536,7 +538,7 @@ def git(repo, env, *args):
     return r.stdout.strip()
 
 
-def tag_probe(overrides=()):
+def tag_probe(overrides=(), branches=TAG_BRANCHES):
     out = {}
     for f in image_justfiles():
         tmp = os.path.realpath(tempfile.mkdtemp(prefix="ci_image_tag_probe_"))
@@ -553,12 +555,12 @@ def tag_probe(overrides=()):
             os.makedirs(os.path.join(tmp, os.path.dirname(f)))
             shutil.copy(f, os.path.join(tmp, f))
             jf = os.path.join(tmp, f)
-            git(tmp, env, "init", "-q", "-b", TAG_BRANCHES[0])
+            git(tmp, env, "init", "-q", "-b", branches[0])
             git(tmp, env, "add", "-A")
             git(tmp, env, "commit", "-q", "-m", "probe")
             states = {}
-            for b in TAG_BRANCHES:
-                if b != TAG_BRANCHES[0]:
+            for b in branches:
+                if b != branches[0]:
                     git(tmp, env, "checkout", "-q", "-b", b)
                 states[b] = stub_run_images(jf, os.path.dirname(jf), env, list(overrides))
             git(tmp, env, "checkout", "-q", "--detach", "HEAD")
@@ -590,6 +592,24 @@ def t_image_tag_per_branch():
         if "15-image-tag" not in tags["test/15-image-tag"].lower():
             errs.append("%s: tag %r on branch test/15-image-tag does not carry the branch name" % (
                 f, tags["test/15-image-tag"]))
+    return not errs, "; ".join(errs)
+
+
+def t_image_tag_no_sanitize_clash():
+    errs = []
+    for f, states in tag_probe(branches=COLLIDE_BRANCHES).items():
+        states.pop("(detached HEAD)", None)
+        tags = {s: single_build_tag(b) for s, (b, _) in states.items()}
+        seen = {}
+        for s, t in tags.items():
+            seen.setdefault(t, []).append(s)
+        clash = [v for v in seen.values() if len(v) > 1]
+        if clash:
+            errs.append("%s: branches equal after sanitizing or in their first 128 characters share a tag: %s" % (
+                f, "; ".join("%s -> %s" % ([b[:20] for b in v], tags[v[0]][:60]) for v in clash)))
+        bad = [t for t in tags.values() if len(t) > 255 or not DOCKER_REF.fullmatch(t)]
+        if bad:
+            errs.append("%s: invalid docker image references %s" % (f, bad))
     return not errs, "; ".join(errs)
 
 
@@ -650,6 +670,8 @@ CHECKS = [
      t_docker_run_network_none),
     ("--network none runs of script/in_env.sh set CARGO_NET_OFFLINE=true", t_offline_runs_cargo_offline),
     ("module test image tag differs per branch / detached HEAD and carries the branch name", t_image_tag_per_branch),
+    ("module test image tags differ for branches equal after sanitizing (a/b, a-b, a{b) or in their first "
+     "128 characters", t_image_tag_no_sanitize_clash),
     ("module test image tag is a valid docker reference for any branch name", t_image_tag_valid),
     ("module test image tag can be overridden with just image=<tag>", t_image_tag_override),
     ("module docker build and docker run use the same test image tag", t_image_tag_build_run_same),
