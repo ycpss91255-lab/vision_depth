@@ -1,4 +1,5 @@
 import glob
+import json
 import os
 import re
 import shutil
@@ -467,6 +468,185 @@ def t_offline_runs_cargo_offline():
         "; ".join(errs))
 
 
+TAG_BRANCHES = ["main", "test/15-image-tag", "feat/Upper_Case.v2", "fix/a+b@c,d#e", "Long/" + "Branch-" * 30,
+                "+x", "#x", '"q', "分支", "測試"]
+COLLIDE_BRANCHES = ["a/b", "a-b", "a{b", "long/" + "c" * 140 + "1", "long/" + "c" * 140 + "2"]
+OVERRIDE_TAG = "ci-probe-override:custom_tag"
+REPO_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+DOCKER_REF = re.compile(r"(?:%s)(?:/%s)*(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?" % (REPO_COMPONENT, REPO_COMPONENT))
+GIT_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "probe", "GIT_AUTHOR_EMAIL": "probe@invalid",
+           "GIT_COMMITTER_NAME": "probe", "GIT_COMMITTER_EMAIL": "probe@invalid"}
+
+
+def image_justfiles():
+    files = []
+    for f in sorted(glob.glob("modules/*/justfile")):
+        with open(f, encoding="utf-8") as fh:
+            if re.search(r"\bdocker\s+build\b", fh.read()):
+                files.append(f)
+    if not files:
+        raise ValueError("no modules/*/justfile runs docker build")
+    return files
+
+
+def just_bin():
+    j = shutil.which("just")
+    if not j:
+        raise RuntimeError("just is not on PATH inside the test container (module justfiles are evaluated with real just)")
+    return j
+
+
+def docker_calls(log):
+    with open(log) as f:
+        text = f.read()
+    calls = []
+    for block in text.split("END\n"):
+        args = [l[4:] for l in block.splitlines() if l.startswith("ARG ")]
+        if args:
+            calls.append(args)
+    return calls
+
+
+def stub_run_images(jf, cwd, env, overrides):
+    just = just_bin()
+    r = subprocess.run([just, "-f", jf, "--dump", "--dump-format", "json"], cwd=cwd, env=env,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("just --dump failed: %s" % r.stderr.strip())
+    log = env["CALL_LOG"]
+    builds, runs = [], []
+    for name, rec in sorted(json.loads(r.stdout)["recipes"].items()):
+        args = ["x" for p in rec.get("parameters") or [] if p.get("default") is None and p.get("kind") != "star"]
+        open(log, "w").close()
+        r = subprocess.run([just, "-f", jf] + overrides + [name] + args, cwd=cwd, env=env,
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            raise RuntimeError("just %s failed with docker stubbed: %s" % (name, r.stderr.strip()[-300:]))
+        for t in docker_calls(log):
+            if t[:1] == ["build"]:
+                builds += [t[i + 1] for i, a in enumerate(t[:-1]) if a in ("-t", "--tag")]
+                builds += [a.split("=", 1)[1] for a in t if a.startswith("--tag=")]
+            elif t[:1] == ["run"]:
+                runs.append(t)
+    return builds, runs
+
+
+def git(repo, env, *args):
+    r = subprocess.run(["git", "-C", repo] + list(args), env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("git %s failed: %s" % (" ".join(args), r.stderr.strip()))
+    return r.stdout.strip()
+
+
+def tag_probe(overrides=(), branches=TAG_BRANCHES):
+    out = {}
+    for f in image_justfiles():
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="ci_image_tag_probe_"))
+        try:
+            bindir = os.path.join(tmp, ".stubbin")
+            os.makedirs(bindir)
+            with open(os.path.join(bindir, "docker"), "w") as fh:
+                fh.write(STUB)
+            os.chmod(os.path.join(bindir, "docker"), 0o755)
+            env = dict(os.environ, HOME=tmp, CALL_LOG=os.path.join(tmp, ".calls.log"),
+                       PATH=bindir + os.pathsep + os.environ.get("PATH", ""), **GIT_ENV)
+            with open(os.path.join(tmp, ".gitignore"), "w") as fh:
+                fh.write("/.stubbin/\n/.calls.log\n")
+            os.makedirs(os.path.join(tmp, os.path.dirname(f)))
+            shutil.copy(f, os.path.join(tmp, f))
+            jf = os.path.join(tmp, f)
+            git(tmp, env, "init", "-q", "-b", branches[0])
+            git(tmp, env, "add", "-A")
+            git(tmp, env, "commit", "-q", "-m", "probe")
+            states = {}
+            for b in branches:
+                if b != branches[0]:
+                    git(tmp, env, "checkout", "-q", "-b", b)
+                states[b] = stub_run_images(jf, os.path.dirname(jf), env, list(overrides))
+            git(tmp, env, "checkout", "-q", "--detach", "HEAD")
+            states["(detached HEAD)"] = stub_run_images(jf, os.path.dirname(jf), env, list(overrides))
+            out[f] = states
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return out
+
+
+def single_build_tag(builds):
+    tags = sorted(set(builds))
+    if len(tags) != 1:
+        raise ValueError("want exactly one docker build -t tag, got %s" % tags)
+    return tags[0]
+
+
+def t_image_tag_per_branch():
+    errs = []
+    for f, states in tag_probe().items():
+        tags = {s: single_build_tag(b) for s, (b, _) in states.items()}
+        seen = {}
+        for s, t in tags.items():
+            seen.setdefault(t, []).append(s)
+        clash = [v for v in seen.values() if len(v) > 1]
+        if clash:
+            errs.append("%s: branches share a test image tag: %s" % (
+                f, "; ".join("%s -> %s" % (v, tags[v[0]]) for v in clash)))
+        if "15-image-tag" not in tags["test/15-image-tag"].lower():
+            errs.append("%s: tag %r on branch test/15-image-tag does not carry the branch name" % (
+                f, tags["test/15-image-tag"]))
+    return not errs, "; ".join(errs)
+
+
+def t_image_tag_no_sanitize_clash():
+    errs = []
+    for f, states in tag_probe(branches=COLLIDE_BRANCHES).items():
+        states.pop("(detached HEAD)", None)
+        tags = {s: single_build_tag(b) for s, (b, _) in states.items()}
+        seen = {}
+        for s, t in tags.items():
+            seen.setdefault(t, []).append(s)
+        clash = [v for v in seen.values() if len(v) > 1]
+        if clash:
+            errs.append("%s: branches equal after sanitizing or in their first 128 characters share a tag: %s" % (
+                f, "; ".join("%s -> %s" % ([b[:20] for b in v], tags[v[0]][:60]) for v in clash)))
+        bad = [t for t in tags.values() if len(t) > 255 or not DOCKER_REF.fullmatch(t)]
+        if bad:
+            errs.append("%s: invalid docker image references %s" % (f, bad))
+    return not errs, "; ".join(errs)
+
+
+def t_image_tag_valid():
+    errs = []
+    for f, states in tag_probe().items():
+        for s, (b, _) in states.items():
+            t = single_build_tag(b)
+            if len(t) > 255 or not DOCKER_REF.fullmatch(t):
+                errs.append("%s: branch %s gives invalid docker image reference %r" % (f, s[:40], t))
+    return not errs, "; ".join(errs)
+
+
+def t_image_tag_override():
+    errs = []
+    for f, states in tag_probe(["image=" + OVERRIDE_TAG]).items():
+        for s, (b, runs) in states.items():
+            if sorted(set(b)) != [OVERRIDE_TAG]:
+                errs.append("%s: `just image=%s` on %s builds %s" % (f, OVERRIDE_TAG, s[:40], sorted(set(b))))
+            if not runs or any(OVERRIDE_TAG not in r for r in runs):
+                errs.append("%s: `just image=%s` on %s does not run the override image" % (f, OVERRIDE_TAG, s[:40]))
+    return not errs, "; ".join(errs)
+
+
+def t_image_tag_build_run_same():
+    errs = []
+    for f, states in tag_probe().items():
+        for s, (b, runs) in states.items():
+            t = single_build_tag(b)
+            if not runs:
+                errs.append("%s: no docker run" % f)
+            bad = [" ".join(r)[:60] for r in runs if t not in r]
+            if bad:
+                errs.append("%s: on %s docker run does not use the built tag %r: %s" % (f, s[:40], t, bad))
+    return not errs, "; ".join(errs)
+
+
 CHECKS = [
     ("main.yaml exists and has jobs", t_main_exists),
     ("main.yaml triggers: push (main), pull_request, merge_group", t_triggers),
@@ -489,6 +669,12 @@ CHECKS = [
     ("every docker run in the root and modules/*/justfile has --network none, except a cargo fetch --locked run",
      t_docker_run_network_none),
     ("--network none runs of script/in_env.sh set CARGO_NET_OFFLINE=true", t_offline_runs_cargo_offline),
+    ("module test image tag differs per branch / detached HEAD and carries the branch name", t_image_tag_per_branch),
+    ("module test image tags differ for branches equal after sanitizing (a/b, a-b, a{b) or in their first "
+     "128 characters", t_image_tag_no_sanitize_clash),
+    ("module test image tag is a valid docker reference for any branch name", t_image_tag_valid),
+    ("module test image tag can be overridden with just image=<tag>", t_image_tag_override),
+    ("module docker build and docker run use the same test image tag", t_image_tag_build_run_same),
 ]
 
 if __name__ == "__main__":
