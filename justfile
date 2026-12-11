@@ -8,6 +8,7 @@ test:
 
 test-ci:
     docker run --rm --network none -u "$(id -u):$(id -g)" -v "{{root}}:/repo:ro" -w /repo \
+        -v "$(command -v just):/usr/local/bin/just:ro" \
         {{ci_image}} python3 -I tests/ci/ci_workflow_test.py
 
 lint:
