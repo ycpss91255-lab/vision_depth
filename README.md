@@ -71,6 +71,7 @@ CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式�
 
 - image rules 依 base 範本順序為 `@basename`、`prefix:docker_`、`suffix:_ws`，不用 `string:` 固定名稱。固定名稱會讓主 checkout 與所有 worktree 共用同一個本機映像名稱，平行執行時互相覆蓋。`@basename` 取目錄名：主 checkout 與 CI 的目錄名就是 repo 名 `vision_depth`，每個 worktree 則依自己的目錄名得到各自的映像。
 - 本 repo 不建議用 base 的 `prune.sh --worktree-orphans`：它只在 `<workspace>/worktree/` 找 worktree，不在那裡的 worktree 即使還在用，它的映像也會被列為遺留。移除 worktree 後，以 `docker images '*/vision_depth-*'` 列出名稱開頭為 `vision_depth-` 的映像（base 腳本的映像名稱是 `<user>/<名稱>`），確認後再 `docker rmi`。
+- `["stage:devel-test"]` 設 `"network.ipc" = "private"`（照 ros_node-rs `v0.1.0-rc2`）：測試容器的 Fast DDS 共享記憶體檔留在容器自己的 `/dev/shm`，不寫進主機，也不和主機或其他容器的 DDS 參與者經共享記憶體互通。devel 服務維持 `[network]` 的 `ipc = "host"`。模組 `justfile` 的 `docker run` 另外明確帶 `--ipc private`。
 - 模組建立在 ros_node-rs 共用映像（ROS 2 Humble＋Rust）上。`[[build.args]]` 的 `BASE_IMAGE` 必須與每個模組 Dockerfile 的 `ARG BASE_IMAGE` 預設值相同，因為 base 的 build-worker 不讀這個檔案。
 
 ### build_contexts `base=.base`

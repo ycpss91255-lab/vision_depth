@@ -117,7 +117,7 @@ ros2 run mask_geometry_ros node_ready /vision/mask_geometry   # 0 就緒、1 未
 - 用法錯誤（結束碼 2）：`-h`／`--help`、沒有或多於一個參數、空名稱。
 - `node_ready` 只讀本機狀態，不查詢 ROS graph，速度足以當 Docker healthcheck。
 - 程式啟動時先刪除舊就緒檔，避免容器重啟後殘留的檔案被當成就緒。
-- rclrs 不安裝 signal handler，所以 node 自己處理 SIGINT／SIGTERM：第一個信號讓 executor 停止 spin，`spin` 返回後刪除就緒檔再結束。handler 用 `SA_RESETHAND`，同一種信號第二次送達時走系統預設動作，卡住的 node 仍可被中斷；SIGINT 之後再收到 SIGTERM（或反過來）仍會被接住，不再做任何事。
+- rclrs 不安裝 signal handler，所以 node 自己處理 SIGINT／SIGTERM：第一個信號讓 executor 停止 spin，`spin` 返回後刪除就緒檔再結束。handler 只設 `SA_RESTART`、不設 `SA_RESETHAND`：關閉途中再收到 SIGINT 或 SIGTERM（同一種或另一種）仍由同一個 handler 接住，不再做任何事，node 照常刪除就緒檔並以 0 結束。卡住的 node 要以 SIGKILL 結束。
 
 ### log
 
@@ -236,6 +236,8 @@ script/lint/param_schema.sh --repo <dir>   # 每個 <dir>/config/<node>.param.ya
 
 結束碼：0 通過；1 違反 schema（每項印 `<file>: <欄位路徑>: <原因>`，或印出缺 schema 的參數檔）；2 用法錯誤、檔案不存在、YAML／JSON 無法解析、schema 本身不合法，或缺少 Python 依賴（工具錯誤，不算違反 schema）。
 
+數值欄位預設接受 `.nan`、`.inf`、`-.inf`。不允許非有限值的欄位要標註 `"format": "finite"`，參數檔該欄位為 NaN 或 ±inf 的浮點數時驗證失敗並寫出欄位名稱；整數一律視為有限。沒有標註的欄位不受影響，其他 `format` 值不檢查。目前 `schema/mask_geometry.schema.json` 沒有欄位使用這個標註。
+
 `script/lint/param_no_default.sh <dir>...`：掃描各目錄下的 `*.rs`，找出寫入參數預設值的 rclrs 0.8 `ParameterBuilder` 方法呼叫（`.default(`、`.default_from_iter(`、`.default_string_array(`）。比對前先把註解（`//`、巢狀 `/* */`）與字串、字元常值（含 `b""`、`r""`、`r#""#`、`br#""#`）清空。
 
 結束碼：0 乾淨；1 有違規（每行印 `<file>:<line>: <原因>`）；2 沒有參數、路徑不存在，或 find／awk 出錯（出錯時不當成乾淨）。
@@ -277,7 +279,7 @@ just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 
 映像是 `Dockerfile` 的 `devel-test` stage：`devel-base`（共用映像＋vision_interfaces＋PyYAML／jsonschema）→ `devel` → `devel-test`（從 base 的 test-tools 映像複製 bats）。`TEST_TOOLS_IMAGE` 由 `.base/script/ci/testtools_image.sh` 依 `.base/.version` 算出，並帶 `--build-context base=<repo>/.base`，與 CI 相同。`TEST_TOOLS_IMAGE` 在 Dockerfile 裡沒有預設值，因為 test-tools 的 tag 跟著 base 的版本走。
 
-- `just _run <cmd>`：在測試映像內執行指令，模組目錄掛在 `/work`，經 `script/in_env.sh` 先 source ROS 2 Humble、`/opt/vision_interfaces` 與 `/opt/pipeline_scheduler_msgs`（`setup.bash` 不相容 `set -u`，所以在 `set -u` 之前 source）。rclrs 的 build script 只在 `ROS_DISTRO` 改變時重跑，`AMENT_PREFIX_PATH` 改變時不會；介面套件加入前建置的 `target/` 會留下缺少該套件的連結清單（`ld: cannot find -l<pkg>__rosidl_*`）。因此 `in_env.sh` 把 `AMENT_PREFIX_PATH` 記在 `target/.ament_prefix_path`，值改變時先 `cargo clean -p rclrs -p ros-env`。
+- `just _run <cmd>`：在測試映像內執行指令（`--ipc private`，`_fetch` 亦同，不依賴 Docker daemon 的預設 IPC），模組目錄掛在 `/work`，經 `script/in_env.sh` 先 source ROS 2 Humble、`/opt/vision_interfaces` 與 `/opt/pipeline_scheduler_msgs`（`setup.bash` 不相容 `set -u`，所以在 `set -u` 之前 source）。rclrs 的 build script 只在 `ROS_DISTRO` 改變時重跑，`AMENT_PREFIX_PATH` 改變時不會；介面套件加入前建置的 `target/` 會留下缺少該套件的連結清單（`ld: cannot find -l<pkg>__rosidl_*`）。因此 `in_env.sh` 把 `AMENT_PREFIX_PATH` 記在 `target/.ament_prefix_path`，值改變時先 `cargo clean -p rclrs -p ros-env`。
 - `script/test.sh`：先跑 `cargo test --workspace --no-fail-fast`，再跑 `bats test/bats`；兩者都一定會跑，任一失敗則結束碼非 0。
 - workspace 的 `rust-version = "1.85"` 是 rclrs 0.8 的 MSRV，ros_node-rs 映像釘同一版工具鏈。`ros-env` 提供目前 source 的 ROS 安裝所產生的介面 crate（`ros_env::<pkg>`，例如 sensor_msgs、vision_interfaces）。
 - `cargo ament-build` 依 `ros/Cargo.toml` 的 `install_to_share` 把 `share/config`、`../schema`、`../launch` 複製到 `share/mask_geometry_ros/`。`ros/share/config/` 只放指向頂層 `config/*.param.yaml` 的 symlink（複製時會跟隨），所以只安裝這些參數檔。
@@ -293,7 +295,7 @@ CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Doc
 
 - 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
 - 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、必要輸入被略過（`required_inputs`）、`module.toml` 與參數檔 port 一致、log 等級與限流。
-- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、`skipped_inputs`（空、非本步驟 port、略過 frame／segmentation／兩者時 FAILED 且不影響下一個請求）、他步驟指令與無指令資料不處理、接線公告開關）。
+- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT（含連續兩次）正常結束並刪除就緒檔、`"format": "finite"` 檢查、前景 `ros2` 呼叫都包在 `timeout --kill-after` 內（原始碼掃描，含掃描器的正反例）；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、`skipped_inputs`（空、非本步驟 port、略過 frame／segmentation／兩者時 FAILED 且不影響下一個請求）、他步驟指令與無指令資料不處理、接線公告開關）。
 
 ## 依賴與待辦
 
