@@ -68,7 +68,7 @@ wait_ready() {
 
 @test "colcon builds mask_geometry_ros with executables mask_geometry and node_ready" {
   require_build
-  run ros2 pkg executables "${PKG}"
+  run timeout --kill-after=5 60 ros2 pkg executables "${PKG}"
   echo "${output}"
   [ "${status}" -eq 0 ]
   grep -qx "${PKG} mask_geometry" <<<"${output}"
