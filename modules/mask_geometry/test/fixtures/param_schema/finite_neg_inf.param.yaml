@@ -1,0 +1,4 @@
+/**:
+  ros__parameters:
+    max_range: -.inf
+    timeout_sec: 2.5
