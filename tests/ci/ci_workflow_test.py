@@ -204,13 +204,9 @@ def t_setup_toml_image_rule():
     with open("setup.toml", encoding="utf-8") as f:
         text = f.read()
     rules = re.findall(r'^\s*rule\s*=\s*"([^"]*)"', text, re.M)
-    if not rules:
-        return False, "no [[image.rules]] rule"
-    first = rules[0]
-    if not first.startswith("string:"):
-        return False, "first image rule %r is not a fixed string: name" % first
-    name = first[len("string:"):]
-    return name and name not in SHARED_NAMES, "image name %r is shared" % name
+    want = ["@basename", "prefix:docker_", "suffix:_ws"]
+    fixed = [r for r in rules if r.startswith("string:")]
+    return rules == want and not fixed, "image rules are %r, want %r" % (rules, want)
 
 
 def t_root_justfile():
@@ -660,7 +656,7 @@ CHECKS = [
     ("gate checks needs.*.result and runs just test and just lint", t_gate_steps),
     (".base/.version is " + BASE_VERSION, t_base_version),
     (".base carries the just pin and installer the gate uses", t_base_subtree_tools),
-    ("setup.toml first image rule is a fixed, non-shared name", t_setup_toml_image_rule),
+    ("setup.toml image rules are @basename, prefix:docker_, suffix:_ws with no string: rule", t_setup_toml_image_rule),
     ("root justfile has test and lint", t_root_justfile),
     ("root just test / lint run every modules/*/justfile (probe module added)", t_root_recipes_cover_modules),
     ("module Dockerfiles: devel, devel-test FROM devel, test-tools, runtime pair", t_stages),
