@@ -67,3 +67,6 @@ max_file = 3
 compress = true
 local_path = ""
 
+
+["stage:devel-test"]
+"network.ipc" = "private"
