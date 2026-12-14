@@ -532,7 +532,7 @@ checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
 [[package]]
 name = "pipeline_scheduler_contract"
 version = "0.1.0"
-source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?tag=v0.2.0-rc1#df7e69f72a659cd81cf702e8a0ce7ad72bef721d"
+source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?tag=v0.2.0-rc2#4158847167b48b495e1df2d3b0a1f8440e9233cd"
 dependencies = [
  "serde",
  "thiserror",
@@ -542,7 +542,7 @@ dependencies = [
 [[package]]
 name = "pipeline_scheduler_step"
 version = "0.1.0"
-source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?tag=v0.2.0-rc1#df7e69f72a659cd81cf702e8a0ce7ad72bef721d"
+source = "git+https://github.com/ycpss91255-lab/pipeline_scheduler.git?tag=v0.2.0-rc2#4158847167b48b495e1df2d3b0a1f8440e9233cd"
 dependencies = [
  "rclrs",
  "ros-env",
