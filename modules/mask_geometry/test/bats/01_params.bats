@@ -72,7 +72,7 @@ bad() {
   bad min_inlier_ratio -0.1
 }
 
-@test "schema: scheduler.* (pipeline_scheduler v0.1.1 contract §4, §5.1)" {
+@test "schema: scheduler.* (pipeline_scheduler v0.2.0-rc1 contract §4, §5.1)" {
   bad scheduler.step '""'
   bad scheduler.step 3
   bad scheduler.node '"pipeline_scheduler"'

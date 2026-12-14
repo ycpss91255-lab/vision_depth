@@ -149,6 +149,69 @@ PY
   check 'r["arrays"] == []'
 }
 
+@test "skipped_inputs empty: STARTED -> DONE and the geometry, as without the field" {
+  start_step_node
+  client "${STEP}" r-skip-none-1 valid data-first 5 ""
+  check 'states("r-skip-none-1") == [STARTED, DONE]'
+  check 'detail("r-skip-none-1", DONE) == [""]'
+  geometry_is_wall r-skip-none-1
+}
+
+@test "skipped_inputs names a port the step does not have: ignored, DONE and the geometry" {
+  start_step_node
+  client "${STEP}" r-skip-other-1 valid data-first 5 other_port
+  check 'states("r-skip-other-1") == [STARTED, DONE]'
+  geometry_is_wall r-skip-other-1
+}
+
+@test "skipped_inputs frame, data sent: FAILED naming frame as skipped, no array, FAILED log" {
+  start_step_node
+  client "${STEP}" r-skip-f-1 valid data-first 5 frame
+  check 'states("r-skip-f-1") == [STARTED, FAILED]'
+  check '"frame" in detail("r-skip-f-1", FAILED)[0] and "skipped" in detail("r-skip-f-1", FAILED)[0]'
+  check '"segmentation" not in detail("r-skip-f-1", FAILED)[0]'
+  check 'r["arrays"] == []'
+  local line
+  line="$(grep 'FAILED' "${NODE_LOG}" | grep 'r-skip-f-1' || true)"
+  echo "FAILED log: [${line}]"
+  [ -n "${line}" ] || { dump_node_log; false; }
+  grep -q 'frame' <<<"${line}"
+}
+
+@test "skipped_inputs frame, only segmentation arrives: FAILED within the wait, not after timeout_ms" {
+  start_step_node
+  client "${STEP}" r-skip-f-2 valid cmd-first-seg-only 5 frame
+  check 'states("r-skip-f-2") == [STARTED, FAILED]'
+  check '"frame" in detail("r-skip-f-2", FAILED)[0] and "skipped" in detail("r-skip-f-2", FAILED)[0]'
+  check 'r["arrays"] == []'
+}
+
+@test "skipped_inputs segmentation, only frame arrives: FAILED naming segmentation as skipped" {
+  start_step_node
+  client "${STEP}" r-skip-s-1 valid cmd-first-frame-only 5 segmentation
+  check 'states("r-skip-s-1") == [STARTED, FAILED]'
+  check '"segmentation" in detail("r-skip-s-1", FAILED)[0] and "skipped" in detail("r-skip-s-1", FAILED)[0]'
+  check '"frame" not in detail("r-skip-s-1", FAILED)[0]'
+  check 'r["arrays"] == []'
+}
+
+@test "skipped_inputs frame and segmentation, no data: FAILED at once naming both" {
+  start_step_node
+  client "${STEP}" r-skip-fs-1 valid cmd-only 5 frame,segmentation
+  check 'states("r-skip-fs-1") == [STARTED, FAILED]'
+  check 'all(p in detail("r-skip-fs-1", FAILED)[0] for p in ("frame", "segmentation", "skipped"))'
+  check 'r["arrays"] == []'
+}
+
+@test "a skipped request does not disturb the next one: FAILED then DONE" {
+  start_step_node
+  client "${STEP}" r-skip-f-3 valid data-first 3 frame
+  check 'states("r-skip-f-3") == [STARTED, FAILED]'
+  client "${STEP}" r-after-skip-1 valid data-first 5
+  check 'states("r-after-skip-1") == [STARTED, DONE]'
+  geometry_is_wall r-after-skip-1
+}
+
 @test "scheduler.wiring.enabled true: a Wiring entry moves output geometry" {
   start_step_node true
   wait_for_endpoints 4 2

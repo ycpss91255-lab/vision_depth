@@ -14,7 +14,7 @@
 | `module.toml` | 給 pipeline_scheduler 的輸入輸出宣告 |
 | `Dockerfile`、`justfile` | 測試映像與 `just test`／`just lint` |
 
-由排程器指揮（`StepCommand`／`StepStatus`／接線公告，pipeline_scheduler `v0.1.1`），見〈配對與排程器整合〉。
+由排程器指揮（`StepCommand`／`StepStatus`／接線公告，pipeline_scheduler `v0.2.0-rc1`），見〈配對與排程器整合〉。
 
 ## ROS 介面
 
@@ -57,13 +57,14 @@ rcl 本身不保證這個順序：給兩個 `--params-file` 時，後一個檔�
 
 ### 配對與排程器整合
 
-本 node 是排程器的一個步驟（pipeline_scheduler `v0.1.1` 的整合套件 `pipeline_scheduler_step`，`StepNode`）：
+本 node 是排程器的一個步驟（pipeline_scheduler `v0.2.0-rc1` 的整合套件 `pipeline_scheduler_step`，`StepNode`）：
 
 - `frame`、`segmentation` 是 paired input：套件以 `header.request_id` 配對，到達順序不拘，保留最近 `scheduler.input_buffer` 個 request_id 的輸入。
 - 只在收到自己步驟（`scheduler.step`）的 ONCE `StepCommand` 且兩個輸入都到齊時處理；沒有指令的資料不處理。STARTED 由套件發出。
 - 處理成功：發一則 `ObjectGeometryArray`，回報 DONE；沒有物體被跳過時 detail 為空字串，有物體被跳過時 detail 是跳過清單（例 `skipped 1 object: A/3: no valid depth point in mask (8 masked pixels)`），並以 WARN 記錄。
 - 處理失敗：回報 FAILED（detail 為原因），不發資料，並以 ERROR 記錄 request_id 與原因；原因見〈失敗規則〉。
 - ONCE 先到、輸入還沒到齊時，由套件等候輸入（逾時處理依 pipeline_scheduler 的契約）。
+- `StepCommand.skipped_inputs` 列出的 port 這次不等，套件對該 port 不提供輸入（即使已收到資料）。`frame`、`segmentation` 都是必要輸入，任一被列出就回報 FAILED，detail 依 port 順序點名（例 `required inputs skipped: frame`）；列出的名稱不是本步驟的 port 時忽略。
 - 不支援 CONTINUOUS（未註冊 `on_continuous`）。
 - `scheduler.wiring.enabled` 為 true 時，套件依排程器的接線公告改變 port 的 topic。
 
@@ -98,7 +99,7 @@ rcl 本身不保證這個順序：給兩個 `--params-file` 時，後一個檔�
   - 每個物體都被跳過（列出每一個 `<prompt_name>/<instance_id>`）；
   - `Frame` 與 `SegmentationResult` 的 request_id 不同（node 內的配對不會發生，純函式仍檢查）；
   - 影格層級的輸入錯誤：深度 encoding 不支援、內參不合法（訊息指出欄位，例如 `fx`）；
-  - 處理時拿不到配對好的兩個輸入（`paired inputs frame / segmentation missing`）；
+  - 必要輸入被 `StepCommand.skipped_inputs` 略過（`required inputs skipped: <port>[, <port>]`，依 frame、segmentation 順序）；
   - 發布 `output/geometry` 失敗（`output/geometry: publish failed: <錯誤>`）。
 - 單筆資料失敗不會讓 node 結束；log 依呼叫位置限流（同一位置每秒最多一筆）。
 - 啟動失敗（參數缺值、型別或值不合法、無法建立 endpoint）：log 指出參數名稱，以非 0 結束碼結束。
@@ -267,7 +268,7 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 ## 測試
 
-在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.1.1`、PyYAML／jsonschema、bats）：
+在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.2.0-rc1`、PyYAML／jsonschema、bats）：
 
 ```sh
 just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 node 級測試
@@ -281,9 +282,9 @@ just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 - workspace 的 `rust-version = "1.85"` 是 rclrs 0.8 的 MSRV，ros_node-rs 映像釘同一版工具鏈。`ros-env` 提供目前 source 的 ROS 安裝所產生的介面 crate（`ros_env::<pkg>`，例如 sensor_msgs、vision_interfaces）。
 - `cargo ament-build` 依 `ros/Cargo.toml` 的 `install_to_share` 把 `share/config`、`../schema`、`../launch` 複製到 `share/mask_geometry_ros/`。`ros/share/config/` 只放指向頂層 `config/*.param.yaml` 的 symlink（複製時會跟隨），所以只安裝這些參數檔。
 - `test/bats/e2e_client.py`（rclpy）在端到端測試中扮演排程器：
-  - `run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s>`：送出 8x6 的 `Frame`（16UC1 深度、內參 K）與同 request_id 的 `SegmentationResult`。
+  - `run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s> [skipped,inputs]`：`StepCommand` 帶 `skipped_inputs`（以逗號分隔，省略時為空清單）；送出 8x6 的 `Frame`（16UC1 深度、內參 K）與同 request_id 的 `SegmentationResult`。
     - scenario：`valid`（1500 mm 牆面，instance 7 為中央 4x4）、`invalid`（全部深度為 0）、`partial`（第 0 列無深度；instance 3 為第 0 列，instance 7 為中央 4x4）、`empty`（沒有 instance）。
-    - order：`data-first`、`cmd-first`（ONCE 先送，1 秒後送資料）、`data-only`（不送指令）。
+    - order：`data-first`、`cmd-first`（ONCE 先送，1 秒後送資料）、`cmd-first-seg-only`／`cmd-first-frame-only`（ONCE 先送，1 秒後只送其中一個輸入）、`cmd-only`（只送指令）、`data-only`（不送指令）。
     - 輸出一行 JSON，列出 `<wait s>` 內收到的 `StepStatus` 與 `ObjectGeometryArray`。
   - `wiring <node fqn> <sched> <step> <port> <topic> <wait s>`：發一則只有一筆的 `Wiring`（transient local），回報 node 是否在 `<topic>` 發布（`{"rewired": true|false}`）。
   - 用法錯誤（子指令或參數個數不對）時印出兩行 usage 到 stderr，結束碼為 2；30 秒內 endpoint 沒有配對上時結束碼也是 2。
@@ -291,11 +292,11 @@ just lint   # clippy -D warnings、rustfmt --check、param_no_default.sh
 CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Dockerfile（amd64、arm64），必要 check `gate` 再跑 repo 根目錄的 `just test`（含本模組的 `just test`）與 `just lint`（含本模組的 `just lint`）。詳見 [repo README〈測試與 CI〉](../../README.md#測試與-ci)。
 
 - 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
-- 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、`module.toml` 與參數檔 port 一致、log 等級與限流。
-- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、他步驟指令與無指令資料不處理、接線公告開關）。
+- 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、必要輸入被略過（`required_inputs`）、`module.toml` 與參數檔 port 一致、log 等級與限流。
+- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT 正常結束並刪除就緒檔；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、`skipped_inputs`（空、非本步驟 port、略過 frame／segmentation／兩者時 FAILED 且不影響下一個請求）、他步驟指令與無指令資料不處理、接線公告開關）。
 
 ## 依賴與待辦
 
-- 排程器整合依賴 pipeline_scheduler **`v0.1.1`**（git tag 釘住）：`pipeline_scheduler_step`（`ros/Cargo.toml` 的依賴）、`pipeline_scheduler_contract`（測試用，以排程器自己的解析器檢查 `module.toml`）與 ROS 訊息套件 `pipeline_scheduler_msgs`（`Dockerfile` 在 `devel-base` 以 colcon 建置到 `/opt/pipeline_scheduler_msgs`，`script/in_env.sh` source）。升級時三處的 tag 一起改。
+- 排程器整合依賴 pipeline_scheduler **`v0.2.0-rc1`**（git tag 釘住）：`pipeline_scheduler_step`（`ros/Cargo.toml` 的依賴）、`pipeline_scheduler_contract`（測試用，以排程器自己的解析器檢查 `module.toml`）與 ROS 訊息套件 `pipeline_scheduler_msgs`（`Dockerfile` 在 `devel-base` 以 colcon 建置到 `/opt/pipeline_scheduler_msgs`，`script/in_env.sh` source）。升級時三處的 tag 一起改。
 - **待辦**：[ros_node-rs#9](https://github.com/ycpss91255-lab/ros_node-rs/issues/9)（`interfaces.repos`）合併後，`vision_interfaces` 與 `pipeline_scheduler_msgs` 改由 `interfaces.repos` 宣告並安裝，移除 `Dockerfile` 裡兩段手動 `git clone`＋`colcon build`，以及 `script/in_env.sh` 對應的 source。
 

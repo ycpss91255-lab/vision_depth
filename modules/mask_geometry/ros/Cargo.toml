@@ -11,12 +11,12 @@ publish.workspace = true
 libc.workspace = true
 log.workspace = true
 mask_geometry_core.workspace = true
-pipeline_scheduler_step = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.1.1" }
+pipeline_scheduler_step = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.2.0-rc1" }
 rclrs.workspace = true
 ros-env.workspace = true
 
 [dev-dependencies]
-pipeline_scheduler_contract = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.1.1" }
+pipeline_scheduler_contract = { git = "https://github.com/ycpss91255-lab/pipeline_scheduler.git", tag = "v0.2.0-rc1" }
 serde_yaml = "0.9"
 
 [[bin]]
