@@ -1,14 +1,11 @@
 [[image.rules]]
-rule = "string:vision_depth"
+rule = "@basename"
 
 [[image.rules]]
 rule = "prefix:docker_"
 
 [[image.rules]]
 rule = "suffix:_ws"
-
-[[image.rules]]
-rule = "@basename"
 
 [build]
 target_arch = ""

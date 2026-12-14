@@ -13,7 +13,6 @@ BASE_VERSION = "v0.43.0-rc9"
 WORKER = "ycpss91255-lab/base/.github/workflows/build-worker.yaml@" + BASE_VERSION
 RUST_BASE = "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"
 MAIN = ".github/workflows/main.yaml"
-SHARED_NAMES = {"vision", "vision_ws", "src", "ros_node-rs", "base", "template"}
 
 results = []
 
