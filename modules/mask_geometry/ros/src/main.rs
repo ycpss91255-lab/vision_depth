@@ -4,7 +4,9 @@ use std::sync::Arc;
 use mask_geometry_core::Params;
 use mask_geometry_ros::params::{cli_param_args, core_params, ParamValues};
 use mask_geometry_ros::rclrs::*;
-use mask_geometry_ros::request::{process_request, skipped_detail};
+use mask_geometry_ros::request::{
+    process_request, required_inputs, skipped_detail, RequestFailure,
+};
 use mask_geometry_ros::{logging, qos, ready, shutdown, topics};
 use pipeline_scheduler_step::ros::{OutputPort, StepNode, StepRequest};
 use ros_env::vision_interfaces::msg::{Frame, ObjectGeometryArray, SegmentationResult};
@@ -91,19 +93,17 @@ fn process(
     output: &OutputPort<ObjectGeometryArray>,
 ) -> Result<String, String> {
     let request_id = req.request_id();
-    let (Some(frame), Some(seg)) = (
-        req.input::<Frame>(FRAME),
-        req.input::<SegmentationResult>(SEGMENTATION),
-    ) else {
-        let reason = "paired inputs frame / segmentation missing";
-        log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
-        return Err(reason.to_string());
-    };
-    let out = process_request(&frame, &seg, params).map_err(|e| {
+    let fail = |e: RequestFailure| {
         let reason = e.to_string();
         log::error!("request '{request_id}': output/geometry: FAILED: {reason}");
         reason
-    })?;
+    };
+    let (frame, seg) = required_inputs(
+        req.input::<Frame>(FRAME),
+        req.input::<SegmentationResult>(SEGMENTATION),
+    )
+    .map_err(fail)?;
+    let out = process_request(&frame, &seg, params).map_err(fail)?;
     let detail = skipped_detail(&out.skipped);
     if !detail.is_empty() {
         log::warn!("request '{request_id}': {detail}");

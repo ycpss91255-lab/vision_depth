@@ -20,6 +20,7 @@ pub struct RequestOutput {
 
 #[derive(Debug, PartialEq)]
 pub enum RequestFailure {
+    InputsSkipped(Vec<String>),
     RequestIdMismatch { frame: String, segmentation: String },
     NoInstance,
     AllSkipped(Vec<Skipped>),
@@ -30,6 +31,9 @@ pub enum RequestFailure {
 impl fmt::Display for RequestFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            RequestFailure::InputsSkipped(ports) => {
+                write!(f, "required inputs skipped: {}", ports.join(", "))
+            }
             RequestFailure::RequestIdMismatch {
                 frame,
                 segmentation,
@@ -48,6 +52,22 @@ impl fmt::Display for RequestFailure {
 }
 
 impl std::error::Error for RequestFailure {}
+
+pub fn required_inputs<F, S>(
+    frame: Option<F>,
+    segmentation: Option<S>,
+) -> Result<(F, S), RequestFailure> {
+    match (frame, segmentation) {
+        (Some(f), Some(s)) => Ok((f, s)),
+        (f, s) => Err(RequestFailure::InputsSkipped(
+            [(f.is_none(), "frame"), (s.is_none(), "segmentation")]
+                .into_iter()
+                .filter(|(absent, _)| *absent)
+                .map(|(_, port)| port.to_string())
+                .collect(),
+        )),
+    }
+}
 
 pub fn process_request(
     frame: &Frame,
