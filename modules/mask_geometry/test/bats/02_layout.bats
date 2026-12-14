@@ -76,3 +76,18 @@ PY
 @test "module.toml exists" {
   [ -f "${MG_SRC}/module.toml" ]
 }
+
+@test "pipeline_scheduler is pinned to v0.2.0-rc2 (Dockerfile, ros/Cargo.toml, Cargo.lock)" {
+  local want=v0.2.0-rc2 repo="https://github.com/ycpss91255-lab/pipeline_scheduler.git" dep
+  run grep -E '^ARG PIPELINE_SCHEDULER_REF=' "${MG_SRC}/Dockerfile"
+  echo "Dockerfile: ${output}"
+  [ "${output}" = "ARG PIPELINE_SCHEDULER_REF=\"${want}\"" ]
+  for dep in pipeline_scheduler_step pipeline_scheduler_contract; do
+    run grep -E "^${dep} = " "${MG_SRC}/ros/Cargo.toml"
+    echo "ros/Cargo.toml: ${output}"
+    [ "${output}" = "${dep} = { git = \"${repo}\", tag = \"${want}\" }" ]
+    run grep -A2 -x "name = \"${dep}\"" "${MG_SRC}/Cargo.lock"
+    echo "Cargo.lock: ${output}"
+    grep -qF "source = \"git+${repo}?tag=${want}#" <<<"${output}"
+  done
+}

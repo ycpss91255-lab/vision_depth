@@ -14,7 +14,7 @@
 | `module.toml` | 給 pipeline_scheduler 的輸入輸出宣告 |
 | `Dockerfile`、`justfile` | 測試映像與 `just test`／`just lint` |
 
-由排程器指揮（`StepCommand`／`StepStatus`／接線公告，pipeline_scheduler `v0.2.0-rc1`），見〈配對與排程器整合〉。
+由排程器指揮（`StepCommand`／`StepStatus`／接線公告，pipeline_scheduler `v0.2.0-rc2`），見〈配對與排程器整合〉。
 
 ## ROS 介面
 
@@ -57,7 +57,7 @@ rcl 本身不保證這個順序：給兩個 `--params-file` 時，後一個檔�
 
 ### 配對與排程器整合
 
-本 node 是排程器的一個步驟（pipeline_scheduler `v0.2.0-rc1` 的整合套件 `pipeline_scheduler_step`，`StepNode`）：
+本 node 是排程器的一個步驟（pipeline_scheduler `v0.2.0-rc2` 的整合套件 `pipeline_scheduler_step`，`StepNode`）：
 
 - `frame`、`segmentation` 是 paired input：套件以 `header.request_id` 配對，到達順序不拘，保留最近 `scheduler.input_buffer` 個 request_id 的輸入。
 - 只在收到自己步驟（`scheduler.step`）的 ONCE `StepCommand` 且兩個輸入都到齊時處理；沒有指令的資料不處理。STARTED 由套件發出。
@@ -268,7 +268,7 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 ## 測試
 
-在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.2.0-rc1`、PyYAML／jsonschema、bats）：
+在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.2.0-rc2`、PyYAML／jsonschema、bats）：
 
 ```sh
 just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 node 級測試
@@ -297,6 +297,6 @@ CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Doc
 
 ## 依賴與待辦
 
-- 排程器整合依賴 pipeline_scheduler **`v0.2.0-rc1`**（git tag 釘住）：`pipeline_scheduler_step`（`ros/Cargo.toml` 的依賴）、`pipeline_scheduler_contract`（測試用，以排程器自己的解析器檢查 `module.toml`）與 ROS 訊息套件 `pipeline_scheduler_msgs`（`Dockerfile` 在 `devel-base` 以 colcon 建置到 `/opt/pipeline_scheduler_msgs`，`script/in_env.sh` source）。升級時三處的 tag 一起改。
+- 排程器整合依賴 pipeline_scheduler **`v0.2.0-rc2`**（git tag 釘住）：`pipeline_scheduler_step`（`ros/Cargo.toml` 的依賴）、`pipeline_scheduler_contract`（測試用，以排程器自己的解析器檢查 `module.toml`）與 ROS 訊息套件 `pipeline_scheduler_msgs`（`Dockerfile` 在 `devel-base` 以 colcon 建置到 `/opt/pipeline_scheduler_msgs`，`script/in_env.sh` source）。升級時三處的 tag 一起改。
 - **待辦**：[ros_node-rs#9](https://github.com/ycpss91255-lab/ros_node-rs/issues/9)（`interfaces.repos`）合併後，`vision_interfaces` 與 `pipeline_scheduler_msgs` 改由 `interfaces.repos` 宣告並安裝，移除 `Dockerfile` 裡兩段手動 `git clone`＋`colcon build`，以及 `script/in_env.sh` 對應的 source。
 

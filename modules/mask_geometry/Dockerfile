@@ -25,7 +25,7 @@ RUN mkdir -p /opt/vision_interfaces/src && \
     rm -rf build log && \
     echo "${VISION_INTERFACES_REF}" > /opt/vision_interfaces/REF
 
-ARG PIPELINE_SCHEDULER_REF="v0.2.0-rc1"
+ARG PIPELINE_SCHEDULER_REF="v0.2.0-rc2"
 RUN mkdir -p /opt/pipeline_scheduler_msgs/src && \
     git clone --depth 1 --branch "${PIPELINE_SCHEDULER_REF}" \
         https://github.com/ycpss91255-lab/pipeline_scheduler.git /tmp/pipeline_scheduler && \
