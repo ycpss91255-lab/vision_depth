@@ -87,7 +87,8 @@ def spin_until(node, cond, seconds):
 
 
 def run(node, args):
-    target, sched, cmd_step, request_id, scenario, order, wait = args
+    target, sched, cmd_step, request_id, scenario, order, wait = args[:7]
+    skipped = [p for p in (args[7] if len(args) > 7 else "").split(",") if p]
     out_topic = target + "/output/geometry"
     statuses, arrays = [], []
     node.create_subscription(StepStatus, sched + "/step_status", statuses.append, qos(100))
@@ -106,6 +107,7 @@ def run(node, args):
     frame, seg = request(request_id, scenario)
     cmd = StepCommand()
     cmd.request_id, cmd.step, cmd.mode, cmd.timeout_ms = request_id, cmd_step, StepCommand.ONCE, 10000
+    cmd.skipped_inputs = skipped
 
     def send_data():
         pub_f.publish(frame)
@@ -119,6 +121,16 @@ def run(node, args):
         pub_cmd.publish(cmd)
         spin_until(node, lambda: False, 1.0)
         send_data()
+    elif order == "cmd-first-seg-only":
+        pub_cmd.publish(cmd)
+        spin_until(node, lambda: False, 1.0)
+        pub_s.publish(seg)
+    elif order == "cmd-first-frame-only":
+        pub_cmd.publish(cmd)
+        spin_until(node, lambda: False, 1.0)
+        pub_f.publish(frame)
+    elif order == "cmd-only":
+        pub_cmd.publish(cmd)
     else:
         send_data()
     spin_until(node, lambda: False, float(wait))
@@ -161,11 +173,11 @@ def main(argv):
     rclpy.init()
     node = rclpy.create_node("mask_geometry_e2e_scheduler")
     try:
-        if argv[0] == "run" and len(argv) == 8:
+        if argv[0] == "run" and len(argv) in (8, 9):
             return run(node, argv[1:])
         if argv[0] == "wiring" and len(argv) == 7:
             return wiring(node, argv[1:])
-        print("usage: e2e_client.py run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s>\n"
+        print("usage: e2e_client.py run <node> <sched> <cmd step> <request_id> <scenario> <order> <wait s> [skipped,inputs]\n"
               "       e2e_client.py wiring <node fqn> <sched> <step> <port> <topic> <wait s>", file=sys.stderr)
         return 2
     finally:
