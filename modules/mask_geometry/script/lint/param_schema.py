@@ -1,5 +1,6 @@
 import glob
 import json
+import math
 import os
 import sys
 
@@ -32,6 +33,18 @@ def load(path, kind):
         return None, "%s: %s" % (path, e)
 
 
+def is_finite(instance):
+    if not isinstance(instance, float):
+        return True
+    return math.isfinite(instance)
+
+
+def format_checker():
+    checker = jsonschema.FormatChecker(formats=())
+    checker.checks("finite")(is_finite)
+    return checker
+
+
 def field_path(error):
     parts = [str(p) for p in error.absolute_path]
     return ".".join(parts) if parts else "(top level)"
@@ -50,7 +63,8 @@ def check(param_path, schema_path):
         cls = jsonschema.validators.validator_for(schema)
         cls.check_schema(schema)
         errors = sorted(
-            cls(schema).iter_errors(params), key=lambda e: list(e.absolute_path)
+            cls(schema, format_checker=format_checker()).iter_errors(params),
+            key=lambda e: list(e.absolute_path)
         )
     except jsonschema.exceptions.SchemaError as e:
         err("%s: invalid schema: %s" % (schema_path, e.message))

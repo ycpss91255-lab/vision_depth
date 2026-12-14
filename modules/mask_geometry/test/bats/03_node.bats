@@ -68,7 +68,7 @@ wait_ready() {
 
 @test "colcon builds mask_geometry_ros with executables mask_geometry and node_ready" {
   require_build
-  run ros2 pkg executables "${PKG}"
+  run timeout --kill-after=5 60 ros2 pkg executables "${PKG}"
   echo "${output}"
   [ "${status}" -eq 0 ]
   grep -qx "${PKG} mask_geometry" <<<"${output}"
@@ -183,4 +183,25 @@ wait_ready() {
   kill -INT "${pid}"
   wait_gone "${pid}"
   [ ! -e "${READY_FILE}" ] || { echo "ready file left after SIGINT"; dump_node_log; false; }
+}
+
+@test "two SIGINTs in quick succession: the node exits 0 and deletes its ready file" {
+  require_ready_bin
+  local bin="${NODE_WS}/install/${PKG}/lib/${PKG}/${NODE_NAME}" pid rc=0
+  start_node "${bin}" --ros-args -r __ns:=/t --params-file "$(repo_params)"
+  wait_ready
+  pid="$(pgrep -f -- "^${bin}( |\$)" | head -n 1)"
+  [ -n "${pid}" ]
+  [ "$(ps -o comm= -p "${pid}")" = "${NODE_NAME}" ] || { echo "pid ${pid} is $(ps -o args= -p "${pid}")"; false; }
+  kill -INT "${pid}"
+  sleep 0.05
+  alive "${pid}" || { echo "node already gone 0.05 s after the first SIGINT"; dump_node_log; false; }
+  kill -INT "${pid}"
+  wait_gone "${pid}" || { dump_node_log; false; }
+  wait "${NODE_PID}" || rc=$?
+  NODE_PID=""
+  echo "node exit code: ${rc}"
+  dump_node_log
+  [ "${rc}" -eq 0 ]
+  [ ! -e "${READY_FILE}" ] || { echo "ready file left: $(cat "${READY_FILE}")"; false; }
 }

@@ -5,6 +5,13 @@ setup() {
   PS="${MG_SRC}/script/lint/param_schema.sh"
   CONFIG="${MG_SRC}/config/mask_geometry.param.yaml"
   SCHEMA="${MG_SRC}/schema/mask_geometry.schema.json"
+  PF="${MG_SRC}/test/fixtures/param_schema"
+}
+
+fx_check() {
+  run "${PS}" "${PF}/$1" "${PF}/$2"
+  echo "exit=${status}"
+  echo "${output}"
 }
 
 bad() {
@@ -119,4 +126,52 @@ bad() {
   echo "${names}"
   [ -n "${names}" ]
   ! grep -E '^(rclrs|rcl|rcl_[a-z0-9_]+|rmw|rmw_[a-z0-9_]+|rosidl_[a-z0-9_]+|ros-env|ros_env|builtin_interfaces|[a-z0-9_]+_msgs|[a-z0-9_]+_interfaces)$' <<<"${names}"
+}
+
+@test "finite: .nan in a finite-marked field fails (exit 1) and names the field" {
+  fx_check finite_nan.param.yaml finite_node.schema.json
+  [ "${status}" -eq 1 ]
+  grep -q 'max_range' <<<"${output}"
+}
+
+@test "finite: .inf in a finite-marked field fails (exit 1) and names the field" {
+  fx_check finite_inf.param.yaml finite_node.schema.json
+  [ "${status}" -eq 1 ]
+  grep -q 'max_range' <<<"${output}"
+}
+
+@test "finite: -.inf in a finite-marked field fails (exit 1) and names the field" {
+  fx_check finite_neg_inf.param.yaml finite_node.schema.json
+  [ "${status}" -eq 1 ]
+  grep -q 'max_range' <<<"${output}"
+}
+
+@test "finite: a finite value in a finite-marked field passes (exit 0)" {
+  fx_check finite_ok.param.yaml finite_node.schema.json
+  [ "${status}" -eq 0 ]
+}
+
+@test "finite: .inf in an unmarked number field still passes (exit 0)" {
+  fx_check unmarked_inf.param.yaml finite_node.schema.json
+  [ "${status}" -eq 0 ]
+}
+
+@test "finite: unmarked fields are not reported when a marked field fails" {
+  fx_check finite_nan.param.yaml finite_node.schema.json
+  [ "${status}" -eq 1 ]
+  ! grep -q 'timeout_sec' <<<"${output}"
+}
+
+@test "finite: a huge integer in a finite-marked integer field passes without a traceback" {
+  fx_check finite_big_int.param.yaml finite_int_node.schema.json
+  [ "${status}" -eq 0 ]
+  ! grep -q 'Traceback' <<<"${output}"
+}
+
+@test "finite --repo: .inf in a finite-marked field fails (exit 1), names file and field" {
+  run "${PS}" --repo "${PF}/repo_nonfinite"
+  echo "exit=${status}"; echo "${output}"
+  [ "${status}" -eq 1 ]
+  grep -q 'finite_node' <<<"${output}"
+  grep -q 'max_range' <<<"${output}"
 }

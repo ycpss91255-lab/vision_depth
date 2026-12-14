@@ -68,11 +68,11 @@ node_teardown() {
     kill -KILL -- "-${pid}" 2>/dev/null || kill -KILL "${pid}" 2>/dev/null || true
   fi
   wait 2>/dev/null || true
-  ros2 daemon stop >/dev/null 2>&1 || true
+  timeout --kill-after=5 30 ros2 daemon stop >/dev/null 2>&1 || true
 }
 
 share_dir() {
-  ros2 pkg prefix --share "${PKG}" 2>/dev/null
+  timeout --kill-after=5 60 ros2 pkg prefix --share "${PKG}" 2>/dev/null
 }
 
 repo_params() {
@@ -145,15 +145,15 @@ node_topics() {
 }
 
 wait_for_endpoints() {
-  local info=""
+  local info="" deadline=$((SECONDS + 30))
   SUBS="" PUBS=""
-  for _ in $(seq 1 15); do
+  while ((SECONDS < deadline)); do
     if ! kill -0 "${NODE_PID}" 2>/dev/null; then
       echo "node exited early"
       dump_node_log
       return 1
     fi
-    info="$(ros2 node info --no-daemon --spin-time 1 "${NODE}" 2>/dev/null)" || true
+    info="$(timeout --kill-after=2 10 ros2 node info --no-daemon --spin-time 1 "${NODE}" 2>/dev/null)" || true
     SUBS="$(node_topics Subscribers "${info}")"
     PUBS="$(node_topics Publishers "${info}")"
     if [[ "$(grep -c . <<<"${SUBS}")" -ge "$1" && "$(grep -c . <<<"${PUBS}")" -ge "$2" ]]; then

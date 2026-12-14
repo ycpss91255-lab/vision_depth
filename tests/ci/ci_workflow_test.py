@@ -463,6 +463,45 @@ def t_offline_runs_cargo_offline():
         "; ".join(errs))
 
 
+IPC_PRIVATE = r"(^|\s)--ipc(\s+|=)private(\s|$)"
+
+
+def t_module_docker_run_ipc_private():
+    files = sorted(glob.glob("modules/*/justfile"))
+    runs = [(f, a) for f in files for a in docker_runs(f)]
+    if not runs:
+        return False, "no docker run in %s" % files
+    errs = ["%s: docker run %s" % (f, short(a)) for f, a in runs if not re.search(IPC_PRIVATE, a)]
+    return not errs, "module docker run without --ipc private: %s" % "; ".join(errs)
+
+
+def toml_section(text, name):
+    out = {}
+    cur = None
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        h = re.fullmatch(r"\[\s*(\"[^\"]*\"|[^\[\]\s]+)\s*\]", s)
+        if h:
+            cur = h.group(1).strip('"')
+            continue
+        if s.startswith("["):
+            cur = None
+            continue
+        kv = re.fullmatch(r'(\"[^\"]*\"|[A-Za-z0-9_.-]+)\s*=\s*(.*)', s)
+        if cur == name and kv:
+            out[kv.group(1).strip('"')] = kv.group(2).strip()
+    return out
+
+
+def t_setup_toml_devel_test_ipc_private():
+    with open("setup.toml", encoding="utf-8") as f:
+        sec = toml_section(f.read(), "stage:devel-test")
+    got = sec.get("network.ipc")
+    return got == '"private"', '["stage:devel-test"] "network.ipc" is %s, want "private"' % got
+
+
 TAG_BRANCHES = ["main", "test/15-image-tag", "feat/Upper_Case.v2", "fix/a+b@c,d#e", "Long/" + "Branch-" * 30,
                 "+x", "#x", '"q', "分支", "測試"]
 COLLIDE_BRANCHES = ["a/b", "a-b", "a{b", "long/" + "c" * 140 + "1", "long/" + "c" * 140 + "2"]
@@ -664,6 +703,8 @@ CHECKS = [
     ("every docker run in the root and modules/*/justfile has --network none, except a cargo fetch --locked run",
      t_docker_run_network_none),
     ("--network none runs of script/in_env.sh set CARGO_NET_OFFLINE=true", t_offline_runs_cargo_offline),
+    ("every docker run in modules/*/justfile has --ipc private", t_module_docker_run_ipc_private),
+    ('setup.toml ["stage:devel-test"] sets "network.ipc" = "private"', t_setup_toml_devel_test_ipc_private),
     ("module test image tag differs per branch / detached HEAD and carries the branch name", t_image_tag_per_branch),
     ("module test image tags differ for branches equal after sanitizing (a/b, a-b, a{b) or in their first "
      "128 characters", t_image_tag_no_sanitize_clash),

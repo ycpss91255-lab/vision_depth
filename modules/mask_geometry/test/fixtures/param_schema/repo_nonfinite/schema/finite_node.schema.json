@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Parameters for finite_node",
+  "type": "object",
+  "definitions": {
+    "finite_node": {
+      "type": "object",
+      "properties": {
+        "max_range": { "type": "number", "format": "finite" },
+        "timeout_sec": { "type": "number" }
+      },
+      "required": ["max_range", "timeout_sec"]
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": { "$ref": "#/definitions/finite_node" }
+      },
+      "required": ["ros__parameters"]
+    }
+  },
+  "required": ["/**"],
+  "additionalProperties": false
+}
