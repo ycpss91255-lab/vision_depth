@@ -36,7 +36,7 @@ just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數�
 `tests/ci/ci_workflow_test.py`（`python3 -I tests/ci/ci_workflow_test.py`，在 repo 根目錄執行，需要 PyYAML）逐項印出 PASS／FAIL，任一項失敗則結束碼為 1。檢查項目：
 - `main.yaml` 的觸發條件、`merge-group-trust`、`build` matrix 與 build-worker 參數、`gate` 的名稱、`if: always()`、`needs` 和步驟；
 - 舊的 `gate.yml` 已移除，`.base/.version` 的版本正確；
-- `setup.toml` 的第一條 image rule 是固定名稱；
+- `setup.toml` 的 image rules 依序是 `@basename`、`prefix:docker_`、`suffix:_ws`，沒有 `string:` 規則；
 - 根目錄 `justfile` 的 `test`、`lint` 會跑每個 `modules/*/justfile`：用 stub 取代 `just`、`docker`，在系統暫存目錄的複本加一個探針模組實際執行 recipe，所以手寫的模組清單會漏掉探針；
 - 每個模組 Dockerfile 的 stage 結構、基底映像，以及 `COPY` 來源都在模組目錄內。
 
@@ -69,7 +69,8 @@ CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式�
 
 ### setup.toml
 
-- 第一條 image rule 固定為 `string:vision_depth`。在 `<name>_ws` workspace 裡，預設規則（`suffix:_ws`）會解析成 `<name>`，那是 workspace 內每個 repo 都會共用的名稱。
+- image rules 依 base 範本順序為 `@basename`、`prefix:docker_`、`suffix:_ws`，不用 `string:` 固定名稱。固定名稱會讓主 checkout 與所有 worktree 共用同一個本機映像名稱，平行執行時互相覆蓋。`@basename` 取目錄名：主 checkout 與 CI 的目錄名就是 repo 名 `vision_depth`，每個 worktree 則依自己的目錄名得到各自的映像。
+- 改規則前留下的本機映像不要用 base 的 `prune.sh --worktree-orphans` 清理。
 - 模組建立在 ros_node-rs 共用映像（ROS 2 Humble＋Rust）上。`[[build.args]]` 的 `BASE_IMAGE` 必須與每個模組 Dockerfile 的 `ARG BASE_IMAGE` 預設值相同，因為 base 的 build-worker 不讀這個檔案。
 
 ### build_contexts `base=.base`
