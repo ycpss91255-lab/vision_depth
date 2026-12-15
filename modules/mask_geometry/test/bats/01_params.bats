@@ -242,3 +242,13 @@ for key in sys.argv[2:]:
     assert schema["properties"][key]["type"] == "number", key
 PY
 }
+
+@test "schema rejects nonfinite and out-of-range adaptive limits" {
+  local key
+  for key in $(adaptive_keys) ransac_distance_threshold_m; do
+    bad "$key" .inf
+    bad "$key" -1.0
+  done
+  bad ransac_distance_sigma_multiplier 0.0
+  bad ransac_max_distance_m 0.0
+}

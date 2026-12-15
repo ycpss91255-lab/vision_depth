@@ -36,8 +36,12 @@ class AdaptiveScope(unittest.TestCase):
                     passed += 1
             self.assertGreaterEqual(passed, minimum, (key, blocked))
 
+    def test_no_wrong_output_across_grid(self):
+        for angle, side, z, sigma in self.cells:
+            self.check_cell(sigma, angle, side, z)
+
     def test_moderate_noise_keeps_accurate_planes(self):
-        for sigma in (2, 3):
+        for sigma in (2, 3, 3.75):
             with self.subTest(sigma=sigma):
                 self.check_cell(sigma, minimum=19)
 
