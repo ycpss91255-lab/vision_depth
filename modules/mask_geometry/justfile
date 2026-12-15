@@ -22,6 +22,9 @@ _run +args: _fetch
 test:
     just -f "{{root}}/justfile" image={{quote(image)}} _run script/test.sh
 
+e2e:
+    just -f "{{root}}/justfile" image={{quote(image)}} _run script/e2e.sh
+
 lint:
     just -f "{{root}}/justfile" image={{quote(image)}} _run cargo clippy --workspace --all-targets -- -D warnings
     just -f "{{root}}/justfile" image={{quote(image)}} _run cargo fmt --all -- --check
