@@ -32,6 +32,8 @@ jobs:
     with:
       image_name: ${{ matrix.module }}
       context_path: modules/${{ matrix.module }}
+      build_args: |
+        RUNTIME_IMAGE=ros:humble-ros-core
       build_contexts: |
         base=.base
       merge_group_same_repo: ${{ needs.merge-group-trust.outputs.same_repo }}
