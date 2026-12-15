@@ -175,3 +175,30 @@ bad() {
   grep -q 'finite_node' <<<"${output}"
   grep -q 'max_range' <<<"${output}"
 }
+
+@test "scope thresholds are present in the parameter file" {
+  python3 - "${CONFIG}" <<'PY'
+import sys
+import yaml
+
+with open(sys.argv[1]) as f:
+    params = yaml.safe_load(f)["/**"]["ros__parameters"]
+keys = {"min_valid_points", "max_tilt_deg", "min_centroid_z_m", "max_centroid_z_m", "max_plane_rmse_m"}
+assert not keys.difference(params), sorted(keys.difference(params))
+PY
+}
+
+@test "schema requires each scope threshold with its numeric type" {
+  python3 - "${SCHEMA}" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    schema = json.load(f)["definitions"]["mask_geometry"]
+keys = {"min_valid_points", "max_tilt_deg", "min_centroid_z_m", "max_centroid_z_m", "max_plane_rmse_m"}
+assert not keys.difference(schema["required"]), sorted(keys.difference(schema["required"]))
+for key in sorted(keys):
+    expected = "integer" if key == "min_valid_points" else "number"
+    assert schema["properties"][key]["type"] == expected, key
+PY
+}
