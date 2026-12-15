@@ -9,9 +9,16 @@ import tempfile
 
 import yaml
 
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+
+RUNTIME_IMAGE = "ros:humble-ros-core"
+MASK_DOCKERFILE = "modules/mask_geometry/Dockerfile"
 BASE_VERSION = "v0.43.0-rc9"
 WORKER = "ycpss91255-lab/base/.github/workflows/build-worker.yaml@" + BASE_VERSION
-RUST_BASE = "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"
+RUST_BASE = "ghcr.io/ycpss91255-lab/ros_node-rs:v0.1.0-rc3-rust-base"
 MAIN = ".github/workflows/main.yaml"
 
 results = []
@@ -354,7 +361,7 @@ def t_module_e2e():
     return not errs, "; ".join(errs)
 
 
-def stages(text):
+def stages(text, overrides=None):
     args = {}
     out = []
     seen_from = False
@@ -362,7 +369,8 @@ def stages(text):
         s = line.strip()
         m = re.match(r"ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$", s, re.I)
         if m and not seen_from:
-            args[m.group(1)] = (m.group(2) or "").strip().strip('"')
+            default = (m.group(2) or "").strip().strip('"')
+            args[m.group(1)] = (overrides or {}).get(m.group(1), default)
         m = re.match(r"FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?", s, re.I)
         if m:
             seen_from = True
@@ -396,6 +404,59 @@ def t_stages():
         if not re.search(r"^\s*ARG\s+TEST_TOOLS_IMAGE\b", text, re.M | re.I) or \
                 not re.search(r"FROM\s+\$\{?TEST_TOOLS_IMAGE\}?", text, re.I):
             errs.append("%s: no ARG TEST_TOOLS_IMAGE / FROM ${TEST_TOOLS_IMAGE}" % f)
+    return not errs, "; ".join(errs)
+
+
+def t_runtime_stages():
+    with open(MASK_DOCKERFILE, encoding="utf-8") as f:
+        text = f.read()
+    names = {n: b for b, n in stages(text)}
+    missing = sorted({"runtime", "runtime-test"} - names.keys())
+    if missing:
+        return False, "missing stages: " + ", ".join(missing)
+    if names["runtime-test"] != "runtime":
+        return False, "runtime-test is FROM " + names["runtime-test"]
+    for overrides, expected in [({}, RUNTIME_IMAGE), ({"RUNTIME_IMAGE": "probe"}, "probe")]:
+        parents = {n: b for b, n in stages(text, overrides) if n}
+        root = "runtime"
+        seen = set()
+        while root in parents:
+            if root in seen or root in {"devel-base", "devel", "devel-test", "builder", "rust-base"}:
+                return False, "invalid runtime ancestor: " + root
+            seen.add(root)
+            root = parents[root]
+        if root != expected:
+            return False, "runtime root %s, expected %s" % (root, expected)
+    return True, ""
+
+
+def t_runtime_arg():
+    with open(MASK_DOCKERFILE, encoding="utf-8") as f:
+        header = re.split(r"^\s*FROM\s", f.read(), maxsplit=1, flags=re.M | re.I)[0]
+    values = re.findall(r'^\s*ARG\s+RUNTIME_IMAGE=(\S+)\s*$', header, re.M | re.I)
+    return [v.strip('"') for v in values] == [RUNTIME_IMAGE], "global ARG RUNTIME_IMAGE: %s" % values
+
+
+def t_setup_runtime_image():
+    with open("setup.toml", "rb") as f:
+        args = tomllib.load(f)["build"]["args"]
+    values = [arg.get("value") for arg in args if arg.get("key") == "RUNTIME_IMAGE"]
+    return values == [RUNTIME_IMAGE], "setup.toml RUNTIME_IMAGE: %s" % values
+
+
+def t_ci_runtime_image():
+    builds = build_jobs(load_main())
+    if not builds:
+        return False, "no build-worker job"
+    errs = []
+    for name, job in builds.items():
+        inputs = job.get("with", {})
+        args = inputs.get("build_args", "").splitlines()
+        values = [line.strip() for line in args if line.strip().startswith("RUNTIME_IMAGE=")]
+        if values != ["RUNTIME_IMAGE=" + RUNTIME_IMAGE]:
+            errs.append("%s build_args RUNTIME_IMAGE: %s" % (name, values))
+        if inputs.get("build_runtime", True) is False:
+            errs.append("%s disables runtime builds" % name)
     return not errs, "; ".join(errs)
 
 
@@ -713,6 +774,10 @@ CHECKS = [
      lambda: t_root_recipes_cover_modules(("e2e",))),
     ("module justfiles have e2e and mask_geometry runs script/e2e.sh", t_module_e2e),
     ("module Dockerfiles: devel, devel-test FROM devel, test-tools, runtime pair", t_stages),
+    ("mask_geometry: runtime starts FROM RUNTIME_IMAGE and runtime-test FROM runtime", t_runtime_stages),
+    ("mask_geometry: global ARG RUNTIME_IMAGE defaults to " + RUNTIME_IMAGE, t_runtime_arg),
+    ("setup.toml build.args sets RUNTIME_IMAGE to " + RUNTIME_IMAGE, t_setup_runtime_image),
+    ("build-worker builds runtime with RUNTIME_IMAGE=" + RUNTIME_IMAGE, t_ci_runtime_image),
     ("module Dockerfiles build on " + RUST_BASE, t_rust_base),
     ("module Dockerfiles: COPY sources exist in the module build context", t_copy_sources_in_context),
     ("every docker run in the root and modules/*/justfile has --network none, except a cargo fetch --locked run",

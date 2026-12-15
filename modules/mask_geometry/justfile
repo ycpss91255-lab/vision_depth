@@ -29,3 +29,9 @@ lint:
     just -f "{{root}}/justfile" image={{quote(image)}} _run cargo clippy --workspace --all-targets -- -D warnings
     just -f "{{root}}/justfile" image={{quote(image)}} _run cargo fmt --all -- --check
     just -f "{{root}}/justfile" image={{quote(image)}} _run sh script/lint/param_no_default.sh core ros
+
+runtime-test:
+    docker build --target runtime-test \
+        --build-arg TEST_TOOLS_IMAGE="$(bash "{{base_dir}}/script/ci/testtools_image.sh" "{{base_dir}}")" \
+        --build-context base="{{base_dir}}" \
+        -f "{{root}}/Dockerfile" "{{root}}"

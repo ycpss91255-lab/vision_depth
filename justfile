@@ -1,4 +1,4 @@
-ci_image := "ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base"
+ci_image := "ghcr.io/ycpss91255-lab/ros_node-rs:v0.1.0-rc3-rust-base"
 root := justfile_directory()
 
 test:
