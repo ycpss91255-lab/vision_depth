@@ -60,3 +60,21 @@ fn depth_32fc1_includes_lower_bound() {
 fn depth_32fc1_includes_upper_bound() {
     assert_eq!(point_count(metres(1.2)), Ok(16));
 }
+
+#[test]
+fn depth_32fc1_rejects_next_value_below_lower_bound() {
+    let below = f32::from_bits(0.9_f32.to_bits() - 1);
+    assert_eq!(
+        point_count(metres(below)),
+        Err(GeometryError::NoValidDepth { masked_pixels: 16 })
+    );
+}
+
+#[test]
+fn depth_32fc1_rejects_next_value_above_upper_bound() {
+    let above = f32::from_bits(1.2_f32.to_bits() + 1);
+    assert_eq!(
+        point_count(metres(above)),
+        Err(GeometryError::NoValidDepth { masked_pixels: 16 })
+    );
+}
