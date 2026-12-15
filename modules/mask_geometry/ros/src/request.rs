@@ -110,6 +110,7 @@ pub fn process_request(
             )),
             Err(
                 e @ (GeometryError::NoValidDepth { .. }
+                | GeometryError::OutOfScope(_)
                 | GeometryError::SizeMismatch { .. }
                 | GeometryError::DataLengthMismatch { .. }),
             ) => skipped.push(skip(e.to_string())),

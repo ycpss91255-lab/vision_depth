@@ -484,6 +484,9 @@ dependencies = [
 [[package]]
 name = "mask_geometry_core"
 version = "0.1.0"
+dependencies = [
+ "serde_yaml",
+]
 
 [[package]]
 name = "mask_geometry_ros"

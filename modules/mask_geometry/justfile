@@ -35,3 +35,6 @@ runtime-test:
         --build-arg TEST_TOOLS_IMAGE="$(bash "{{base_dir}}/script/ci/testtools_image.sh" "{{base_dir}}")" \
         --build-context base="{{base_dir}}" \
         -f "{{root}}/Dockerfile" "{{root}}"
+
+scope:
+    just -f "{{root}}/justfile" image={{quote(image)}} _run cargo run --release -p mask_geometry_core --example scope -- scope target/scope

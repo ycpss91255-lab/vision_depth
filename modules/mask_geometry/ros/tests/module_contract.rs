@@ -141,6 +141,11 @@ fn param_file_core_parameters_are_complete_and_valid() {
         plane_fit_enabled: p["plane_fit_enabled"]
             .as_bool()
             .expect("plane_fit_enabled bool"),
+        min_valid_points: i(&p, "min_valid_points"),
+        min_centroid_z_m: f(&p, "min_centroid_z_m"),
+        max_centroid_z_m: f(&p, "max_centroid_z_m"),
+        max_tilt_deg: f(&p, "max_tilt_deg"),
+        max_plane_rmse_m: f(&p, "max_plane_rmse_m"),
         min_plane_points: i(&p, "min_plane_points"),
         ransac_distance_threshold_m: f(&p, "ransac_distance_threshold_m"),
         ransac_max_iterations: i(&p, "ransac_max_iterations"),
