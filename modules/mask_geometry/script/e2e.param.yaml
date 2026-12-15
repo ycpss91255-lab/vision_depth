@@ -1,0 +1,5 @@
+/**:
+  ros__parameters:
+    scheduler:
+      step: depth
+      node: /e2e_scheduler
