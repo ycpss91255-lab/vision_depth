@@ -35,7 +35,7 @@
     centroid_source: all_valid
     scheduler:
       step: mask_geometry
-      node: /pipeline_scheduler
+      node: /vision/pipeline_scheduler
       wiring:
         enabled: true
       input_buffer: 8
