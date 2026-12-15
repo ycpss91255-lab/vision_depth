@@ -35,8 +35,12 @@ fn params() -> Params {
         max_centroid_z_m: v["max_centroid_z_m"].as_f64().unwrap(),
         max_tilt_deg: v["max_tilt_deg"].as_f64().unwrap(),
         max_plane_rmse_m: v["max_plane_rmse_m"].as_f64().unwrap(),
+        min_mask_span_m: v["min_mask_span_m"].as_f64().unwrap(),
+        min_mask_span_sigma: v["min_mask_span_sigma"].as_f64().unwrap(),
         min_plane_points: v["min_plane_points"].as_u64().unwrap() as usize,
         ransac_distance_threshold_m: v["ransac_distance_threshold_m"].as_f64().unwrap(),
+        ransac_distance_sigma_multiplier: v["ransac_distance_sigma_multiplier"].as_f64().unwrap(),
+        ransac_max_distance_m: v["ransac_max_distance_m"].as_f64().unwrap(),
         ransac_max_iterations: v["ransac_max_iterations"].as_u64().unwrap() as usize,
         ransac_seed: v["ransac_seed"].as_u64().unwrap(),
         min_inlier_ratio: v["min_inlier_ratio"].as_f64().unwrap(),
@@ -75,9 +79,12 @@ fn grid() -> Vec<(String, Vec<Scene>)> {
         ),
         (
             "σ (mm)".into(),
-            [0., 0.25, 0.5, 1., 2., 3., 4., 5., 7.5, 10.]
+            [0., 0.25, 0.5]
+                .into_iter()
+                .chain((4..=16).map(|i| f64::from(i) / 4.))
+                .chain([5., 7.5, 10.])
                 .map(|sigma| Scene { sigma, ..BASE })
-                .to_vec(),
+                .collect(),
         ),
     ];
     for sigma in [0., 1., 5.] {
@@ -102,11 +109,17 @@ fn grid() -> Vec<(String, Vec<Scene>)> {
         }
     }
     for z in [0.3, 0.5, 0.75, 1.] {
-        for sigma in [1., 1.25, 2.] {
+        let high_noise = [5., 7.5, 10.].into_iter().filter(|_| z >= 0.75);
+        for sigma in (4..=16).map(|i| f64::from(i) / 4.).chain(high_noise) {
+            let sides = if sigma > 4. {
+                [16, 24, 32, 48]
+            } else {
+                [12, 16, 24, 32]
+            };
             for angle in [0, 30, 60, 75] {
                 rows.push((
                     format!("{angle}° × 邊長 (Z={z}, σ={sigma})"),
-                    [12, 16, 24, 32]
+                    sides
                         .map(|side| Scene {
                             angle,
                             side,
@@ -201,6 +214,8 @@ fn trial(scene: Scene, seed: u64, p: &Params, csv: &mut String, counts: &mut Cou
                 max_centroid_z_m: f64::MAX,
                 max_tilt_deg: 90.,
                 max_plane_rmse_m: f64::MAX,
+                min_mask_span_m: 0.0,
+                min_mask_span_sigma: 0.0,
                 ..p.clone()
             };
             (compute(&mask, &depth, &K, &unrestricted).unwrap(), reason)
@@ -224,7 +239,7 @@ fn trial(scene: Scene, seed: u64, p: &Params, csv: &mut String, counts: &mut Cou
             counts.missing += 1;
             counts.wrong += usize::from(!accurate);
         }
-        writeln!(csv, ",,,false,{reason},false").unwrap();
+        writeln!(csv, ",,,false,{reason},false,,,,,,").unwrap();
         return;
     };
     let b = plane.normal;
@@ -234,6 +249,9 @@ fn trial(scene: Scene, seed: u64, p: &Params, csv: &mut String, counts: &mut Cou
         && plane.d.is_finite()
         && plane.rmse_m.is_finite()
         && plane.inlier_ratio.is_finite()
+        && plane.sigma_perp_m.is_finite()
+        && plane.inlier_distance_m.is_finite()
+        && plane.mask_span_m.is_finite()
         && deg <= 2.
         && accurate;
     counts.raw += usize::from(ok);
@@ -241,12 +259,22 @@ fn trial(scene: Scene, seed: u64, p: &Params, csv: &mut String, counts: &mut Cou
         counts.passed += usize::from(ok);
         counts.wrong += usize::from(!ok);
     }
+    let ratio = if plane.sigma_perp_m > 0. {
+        (plane.rmse_m / plane.sigma_perp_m).to_string()
+    } else {
+        String::new()
+    };
     writeln!(
         csv,
-        "{},{},{deg},{ok},{reason},{}",
+        "{},{},{deg},{ok},{reason},{},{},{},{},{},{},{ratio}",
         tilt(b, a),
         plane.rmse_m,
-        ok && reason.is_empty()
+        ok && reason.is_empty(),
+        plane.sigma_perp_m,
+        plane.inlier_distance_m,
+        plane.inlier_count,
+        plane.inlier_ratio,
+        plane.mask_span_m
     )
     .unwrap();
 }
@@ -258,7 +286,7 @@ fn main() {
     fs::create_dir_all(&tables).unwrap();
     fs::create_dir_all(&data).unwrap();
     let p = params();
-    let mut csv=String::from("row,angle,side,z,sigma,seed,true_z,true_tilt,points,centroid_z,error_m,tilt,rmse,deg,raw_ok,blocked_reason,passed\n");
+    let mut csv=String::from("row,angle,side,z,sigma,seed,true_z,true_tilt,points,centroid_z,error_m,tilt,rmse,deg,raw_ok,blocked_reason,passed,sigma_perp_m,inlier_distance_m,inlier_count,inlier_ratio,mask_span_m,rmse_over_sigma_perp\n");
     let mut table=String::from("| 條件 | 實測格點 | 原始通過次數 | 套用後可用格點 | 通過 / 總次數 | 跳過 | 缺平面 | 錯誤輸出 |\n|---|---|---|---|---:|---:|---:|---:|\n");
     for (row, (label, scenes)) in grid().into_iter().enumerate() {
         let mut counts = Counts::default();

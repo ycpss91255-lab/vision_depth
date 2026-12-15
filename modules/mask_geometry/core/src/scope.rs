@@ -15,6 +15,12 @@ impl Params {
         if !(0.0..=90.0).contains(&self.max_tilt_deg) {
             return invalid("max_tilt_deg must be in [0, 90]");
         }
+        if !self.min_mask_span_m.is_finite() || self.min_mask_span_m < 0. {
+            return invalid("min_mask_span_m must be finite and >= 0");
+        }
+        if !self.min_mask_span_sigma.is_finite() || self.min_mask_span_sigma < 0. {
+            return invalid("min_mask_span_sigma must be finite and >= 0");
+        }
         if !self.max_plane_rmse_m.is_finite() || self.max_plane_rmse_m < 0. {
             return invalid("max_plane_rmse_m must be finite and >= 0");
         }
@@ -34,6 +40,19 @@ impl Params {
                 self.max_tilt_deg,
                 1,
             )?;
+            check(
+                "mask_span_m",
+                plane.mask_span_m,
+                "min",
+                self.min_mask_span_m,
+                6,
+            )?;
+            if plane.mask_span_m < self.min_mask_span_sigma * plane.rmse_m {
+                return Err(GeometryError::OutOfScope(format!(
+                    "mask_span_m {} < min_mask_span_sigma {} * plane_rmse_m {}",
+                    plane.mask_span_m, self.min_mask_span_sigma, plane.rmse_m
+                )));
+            }
             check(
                 "plane_rmse_m",
                 plane.rmse_m,

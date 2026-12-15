@@ -51,8 +51,12 @@ pub struct Params {
     pub max_centroid_z_m: f64,
     pub max_tilt_deg: f64,
     pub max_plane_rmse_m: f64,
+    pub min_mask_span_m: f64,
+    pub min_mask_span_sigma: f64,
     pub min_plane_points: usize,
     pub ransac_distance_threshold_m: f64,
+    pub ransac_distance_sigma_multiplier: f64,
+    pub ransac_max_distance_m: f64,
     pub ransac_max_iterations: usize,
     pub ransac_seed: u64,
     pub min_inlier_ratio: f64,
@@ -72,6 +76,10 @@ pub struct Plane {
     pub d: f64,
     pub inlier_ratio: f64,
     pub rmse_m: f64,
+    pub sigma_perp_m: f64,
+    pub inlier_distance_m: f64,
+    pub inlier_count: usize,
+    pub mask_span_m: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,11 +167,24 @@ impl Params {
                 self.min_plane_points
             ));
         }
-        if self.ransac_distance_threshold_m.is_nan() || self.ransac_distance_threshold_m <= 0.0 {
+        if !self.ransac_distance_threshold_m.is_finite() || self.ransac_distance_threshold_m <= 0.0
+        {
             return invalid(format!(
-                "ransac_distance_threshold_m {} must be > 0",
+                "ransac_distance_threshold_m {} must be finite and > 0",
                 self.ransac_distance_threshold_m
             ));
+        }
+        if !self.ransac_distance_sigma_multiplier.is_finite()
+            || self.ransac_distance_sigma_multiplier <= 0.0
+        {
+            return invalid("ransac_distance_sigma_multiplier must be finite and > 0".into());
+        }
+        if !self.ransac_max_distance_m.is_finite()
+            || self.ransac_max_distance_m < self.ransac_distance_threshold_m
+        {
+            return invalid(
+                "ransac_max_distance_m must be finite and >= ransac_distance_threshold_m".into(),
+            );
         }
         if self.ransac_max_iterations == 0 {
             return invalid("ransac_max_iterations must be >= 1".to_string());

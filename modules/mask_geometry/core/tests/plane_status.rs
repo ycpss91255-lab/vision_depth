@@ -246,6 +246,7 @@ fn zero_inliers_gives_no_plane_even_with_min_inlier_ratio_zero() {
             p.max_tilt_deg = 90.0;
             p.min_inlier_ratio = 0.0;
             p.ransac_distance_threshold_m = thr;
+            p.ransac_max_distance_m = thr;
             p.ransac_seed = seed;
             let g = expect_ok(
                 compute(&mask, &depth, &k, &p),

@@ -34,7 +34,7 @@ fn mandatory<T: ParameterVariant + 'static>(
 
 struct CoreParams {
     params: Params,
-    _f64: [MandatoryParameter<f64>; 8],
+    _f64: [MandatoryParameter<f64>; 12],
     _bool: MandatoryParameter<bool>,
     _i64: [MandatoryParameter<i64>; 4],
     _str: MandatoryParameter<Arc<str>>,
@@ -49,8 +49,13 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
     let max_centroid_z_m = mandatory::<f64>(node, "max_centroid_z_m")?;
     let max_tilt_deg = mandatory::<f64>(node, "max_tilt_deg")?;
     let max_plane_rmse_m = mandatory::<f64>(node, "max_plane_rmse_m")?;
+    let min_mask_span_m = mandatory::<f64>(node, "min_mask_span_m")?;
+    let min_mask_span_sigma = mandatory::<f64>(node, "min_mask_span_sigma")?;
     let min_plane_points = mandatory::<i64>(node, "min_plane_points")?;
     let ransac_distance_threshold_m = mandatory::<f64>(node, "ransac_distance_threshold_m")?;
+    let ransac_distance_sigma_multiplier =
+        mandatory::<f64>(node, "ransac_distance_sigma_multiplier")?;
+    let ransac_max_distance_m = mandatory::<f64>(node, "ransac_max_distance_m")?;
     let ransac_max_iterations = mandatory::<i64>(node, "ransac_max_iterations")?;
     let ransac_seed = mandatory::<i64>(node, "ransac_seed")?;
     let min_inlier_ratio = mandatory::<f64>(node, "min_inlier_ratio")?;
@@ -64,8 +69,12 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
         max_centroid_z_m: max_centroid_z_m.get(),
         max_tilt_deg: max_tilt_deg.get(),
         max_plane_rmse_m: max_plane_rmse_m.get(),
+        min_mask_span_m: min_mask_span_m.get(),
+        min_mask_span_sigma: min_mask_span_sigma.get(),
         min_plane_points: min_plane_points.get(),
         ransac_distance_threshold_m: ransac_distance_threshold_m.get(),
+        ransac_distance_sigma_multiplier: ransac_distance_sigma_multiplier.get(),
+        ransac_max_distance_m: ransac_max_distance_m.get(),
         ransac_max_iterations: ransac_max_iterations.get(),
         ransac_seed: ransac_seed.get(),
         min_inlier_ratio: min_inlier_ratio.get(),
@@ -79,9 +88,13 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
             max_centroid_z_m,
             max_tilt_deg,
             max_plane_rmse_m,
+            min_mask_span_m,
+            min_mask_span_sigma,
             min_depth_m,
             max_depth_m,
             ransac_distance_threshold_m,
+            ransac_distance_sigma_multiplier,
+            ransac_max_distance_m,
             min_inlier_ratio,
         ],
         _bool: plane_fit_enabled,
