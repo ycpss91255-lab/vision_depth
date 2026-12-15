@@ -288,7 +288,7 @@ def run_recipe(recipe):
         for m in real + [PROBE_MODULE]:
             os.makedirs(os.path.join(tmp, "modules", m))
             with open(os.path.join(tmp, "modules", m, "justfile"), "w") as f:
-                f.write("test:\n    true\nlint:\n    true\n")
+                f.write("test:\n    true\nlint:\n    true\ne2e:\n    true\n")
         shutil.copy("justfile", os.path.join(tmp, "justfile"))
         bindir = os.path.join(tmp, ".stubbin")
         os.makedirs(bindir)
@@ -330,15 +330,27 @@ def run_recipe(recipe):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def t_root_recipes_cover_modules():
+def t_root_recipes_cover_modules(recipes=("test", "lint")):
     errs = []
-    for recipe in ("test", "lint"):
+    for recipe in recipes:
         missed, why = run_recipe(recipe)
         if missed is None:
             errs.append(why)
         elif missed:
             errs.append("root `just %s` does not run `%s` of modules %s (%s is a probe added for this "
                         "check: list modules/* instead of naming them)" % (recipe, recipe, missed, PROBE_MODULE))
+    return not errs, "; ".join(errs)
+
+
+def t_module_e2e():
+    errs = []
+    for path in sorted(glob.glob("modules/*/justfile")):
+        with open(path, encoding="utf-8") as f:
+            body = recipe_body(f.read(), "e2e")
+        if not body:
+            errs.append("%s lacks e2e" % path)
+        elif path == "modules/mask_geometry/justfile" and not any("script/e2e.sh" in line for line in body):
+            errs.append("%s e2e must invoke the entry point tested by bats" % path)
     return not errs, "; ".join(errs)
 
 
@@ -697,6 +709,9 @@ CHECKS = [
     ("setup.toml image rules are @basename, prefix:docker_, suffix:_ws with no string: rule", t_setup_toml_image_rule),
     ("root justfile has test and lint", t_root_justfile),
     ("root just test / lint run every modules/*/justfile (probe module added)", t_root_recipes_cover_modules),
+    ("root just e2e runs every modules/*/justfile (probe module added)",
+     lambda: t_root_recipes_cover_modules(("e2e",))),
+    ("module justfiles have e2e and mask_geometry runs script/e2e.sh", t_module_e2e),
     ("module Dockerfiles: devel, devel-test FROM devel, test-tools, runtime pair", t_stages),
     ("module Dockerfiles build on " + RUST_BASE, t_rust_base),
     ("module Dockerfiles: COPY sources exist in the module build context", t_copy_sources_in_context),
