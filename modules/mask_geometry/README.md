@@ -277,9 +277,19 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 範例中的 `panel/7` 是距相機 2 公尺的平面，共 16 點。`panel/3` 的 8 個像素都沒有有效深度，因此只在 `detail` 記錄跳過原因。輸出逐項列出實際值、預期值、容差與 PASS 或 FAIL，浮點數固定印 6 位小數。colcon 與 launch（含 node 紀錄）的訊息平時不顯示，只在該步驟失敗時完整印出。比對成功且 node 收到 SIGINT 後以 0 結束，才會印出 `E2E PASS`。失敗或逾時會印出 `E2E FAIL` 並以非零結束碼退出。要改用另一組 JSON，可在容器內執行 `script/e2e.sh <範例目錄>`，省略目錄時讀取 `example/`。
 
+## Runtime 映像
+
+`builder` 從 `devel-base` 取得已用 colcon 建好的兩個介面套件，再以 release 模式建置 `mask_geometry_ros`。`runtime` 從 `ros:humble-ros-core` 安裝 `tf2_msgs` 和 `rosbag2_interfaces`，只複製三份 install tree 和 entrypoint。建置時會移除產生的 Rust 原始碼。啟動時，base 的 entrypoint 會載入 `script/entrypoint.sh`，依序設定 ROS、`vision_interfaces`、`pipeline_scheduler_msgs` 和應用程式的環境，可直接執行 `ros2 launch mask_geometry_ros mask_geometry.launch.xml`。
+
+在模組目錄執行 `just runtime-test`。這會建置 `FROM runtime` 的測試映像，加入 Bats 和煙霧測試。下列任一檢查失敗，Docker 建置就會失敗。
+
+- 從 release 建置產生的 `ros-env` 的 `interfaces.rs` 取得套件清單，確認包含兩個自建套件，逐一檢查 `lib<pkg>__rosidl_typesupport_c.so`。
+- 對 `lib/mask_geometry_ros/` 下每個 ELF 執行檔跑 `ldd`，列出缺少的函式庫或符號版本。
+- 確認兩個執行檔、launch 和參數檔已安裝，分別以 `ros2 run` 和 `ros2 launch` 啟動，在 60 秒內用 `node_ready` 確認就緒。
+
 ## 測試
 
-在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `main-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.2.0-rc2`、PyYAML／jsonschema、bats）：
+在本目錄執行；只在 Docker 內跑，映像由本目錄的 `Dockerfile` 建立（ros_node-rs 共用映像 `v0.1.0-rc3-rust-base` ＋ vision_interfaces `v0.1.0`、pipeline_scheduler_msgs `v0.2.0-rc2`、PyYAML／jsonschema、bats）：
 
 ```sh
 just test   # cargo test --workspace（core＋ros），再跑 test/bats/ 的 node 級測試
@@ -304,7 +314,7 @@ CI：repo 的 `main.yaml` 在 matrix 裡以本目錄為 context 建置這個 Doc
 
 - 核心測試不需要 ROS，涵蓋：正對平面＋矩形 mask（第一刀）、傾斜平面、反投影公式與順序、無效深度與深度範圍、2 mm 高斯雜訊、20% 離群點（`AllValid` 質心含離群點、`PlaneInliers` 質心排除離群點）、FAILED（參數含 NaN、內參、尺寸、資料長度、沒有有效深度點）、各種 `PlaneStatus`（停用、點太少、單列／單欄共線、零 inlier、inlier 比例不足）與 `PlaneInliers` 退回 `AllValid`、`Fitted` ⇔ `plane.is_some()` 不變式、決定性。
 - 外層純函式測試（`ros/tests/`，不啟動 ROS）：參數轉換、深度與 mask 轉換、內參、`ObjectGeometry`（含 NaN 平面、點雲格式）、request 處理與跳過／FAILED 規則、必要輸入被略過（`required_inputs`）、`module.toml` 與參數檔 port 一致、log 等級與限流。
-- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT（含連續兩次）正常結束並刪除就緒檔、`"format": "finite"` 檢查、前景 `ros2` 呼叫都包在 `timeout --kill-after` 內（原始碼掃描，含掃描器的正反例）；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、`skipped_inputs`（空、非本步驟 port、略過 frame／segmentation／兩者時 FAILED 且不影響下一個請求）、他步驟指令與無指令資料不處理、接線公告開關）。
+- node 級測試（`test/bats/`）：參數檔通過 schema、schema 限制、程式內無參數預設值、核心不依賴 ROS、目錄與套件結構、colcon 建置與安裝內容、launch 後 `node_ready` 回 0、`-p` 改 topic、缺參數／參數值錯誤時非 0 結束、SIGINT（含 spin 開始前及連續兩次）正常結束並刪除就緒檔、`"format": "finite"` 檢查、前景 `ros2` 呼叫都包在 `timeout --kill-after` 內（原始碼掃描，含掃描器的正反例）；端到端以測試 client 扮演排程器（STARTED→DONE／FAILED、跳過清單、`skipped_inputs`（空、非本步驟 port、略過 frame／segmentation／兩者時 FAILED 且不影響下一個請求）、他步驟指令與無指令資料不處理、接線公告開關）。
 
 ## 依賴與待辦
 

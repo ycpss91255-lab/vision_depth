@@ -34,6 +34,8 @@ just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數�
 just e2e    # 逐一執行每個模組的合成範例
 ```
 
+另可執行 `just -f modules/mask_geometry/justfile runtime-test`，在 ROS 2 Humble 精簡映像內檢查介面函式庫、ELF 動態連結及 node 就緒狀態。CI 的 build-worker 會建置這個 target，本機 `just test` 省去這次 release 建置。
+
 `just e2e` 會自動準備測試映像與 Cargo 相依套件，再於隔離的容器中建置並啟動 ROS 2 node。[mask_geometry 範例](modules/mask_geometry/example/) 的 `input.json` 包含影像尺寸、相機內參 K、毫米深度矩陣與各物體的 mask。`expected.json` 列出保留物體的點數、質心、平面係數、浮點絕對容差，以及最終狀態與跳過原因。逐項比對和 node 關閉都成功時，最後一行為 `E2E PASS`。比對失敗、逾時或 node 異常結束時，指令以非零結束碼退出。
 
 `tests/ci/ci_workflow_test.py`（`python3 -I tests/ci/ci_workflow_test.py`，在 repo 根目錄執行，需要 PyYAML）逐項印出 PASS／FAIL，任一項失敗則結束碼為 1。檢查項目：
@@ -41,7 +43,7 @@ just e2e    # 逐一執行每個模組的合成範例
 - 舊的 `gate.yml` 已移除，`.base/.version` 的版本正確；
 - `setup.toml` 的 image rules 依序是 `@basename`、`prefix:docker_`、`suffix:_ws`，沒有 `string:` 規則；
 - 根目錄 `justfile` 的 `test`、`lint`、`e2e` 會跑每個 `modules/*/justfile`。檢查時用 stub 取代 `just`、`docker`，在系統暫存目錄的複本加一個探針模組實際執行 recipe，所以手寫的模組清單會漏掉探針；
-- 每個模組 Dockerfile 的 stage 結構、基底映像，以及 `COPY` 來源都在模組目錄內。
+- 每個模組 Dockerfile 的 stage 結構、基底映像、模組內的 `COPY` 來源，以及 mask_geometry 的 runtime 基底與建置參數。
 
 ### 禁止註解
 
@@ -74,8 +76,9 @@ CI 是 ros_node-rs 範本的 CI，改成「一個 repo 多個模組」的形式�
 
 - image rules 依 base 範本順序為 `@basename`、`prefix:docker_`、`suffix:_ws`，不用 `string:` 固定名稱。固定名稱會讓主 checkout 與所有 worktree 共用同一個本機映像名稱，平行執行時互相覆蓋。`@basename` 取目錄名：主 checkout 與 CI 的目錄名就是 repo 名 `vision_depth`，每個 worktree 則依自己的目錄名得到各自的映像。
 - 本 repo 不建議用 base 的 `prune.sh --worktree-orphans`：它只在 `<workspace>/worktree/` 找 worktree，不在那裡的 worktree 即使還在用，它的映像也會被列為遺留。移除 worktree 後，以 `docker images '*/vision_depth-*'` 列出名稱開頭為 `vision_depth-` 的映像（base 腳本的映像名稱是 `<user>/<名稱>`），確認後再 `docker rmi`。
-- `["stage:devel-test"]` 設 `"network.ipc" = "private"`（照 ros_node-rs `v0.1.0-rc2`）：測試容器的 Fast DDS 共享記憶體檔留在容器自己的 `/dev/shm`，不寫進主機，也不和主機或其他容器的 DDS 參與者經共享記憶體互通。devel 服務維持 `[network]` 的 `ipc = "host"`。模組 `justfile` 的 `docker run` 另外明確帶 `--ipc private`。
-- 模組建立在 ros_node-rs 共用映像（ROS 2 Humble＋Rust）上。`[[build.args]]` 的 `BASE_IMAGE` 必須與每個模組 Dockerfile 的 `ARG BASE_IMAGE` 預設值相同，因為 base 的 build-worker 不讀這個檔案。
+- `["stage:devel-test"]` 設 `"network.ipc" = "private"`（沿用 ros_node-rs `v0.1.0-rc3` 設定）：測試容器的 Fast DDS 共享記憶體檔留在容器自己的 `/dev/shm`，不寫進主機，也不和主機或其他容器的 DDS 參與者經共享記憶體互通。devel 服務維持 `[network]` 的 `ipc = "host"`。模組 `justfile` 的 `docker run` 另外明確帶 `--ipc private`。
+- 模組建立在 ros_node-rs 共用映像（ROS 2 Humble＋Rust）上。`[[build.args]]` 的 `BASE_IMAGE` 必須與每個模組 Dockerfile 的 `ARG BASE_IMAGE` 預設值相同，因為 base 的 build-worker 不讀這個檔案。固定 `v0.1.0-rc3-rust-base` 可避免上游 main 更新時連帶更換建置環境。
+- `RUNTIME_IMAGE` 與開發映像使用相同的 ROS 版本。Dockerfile、`setup.toml` 和 `main.yaml` 的 `build_args` 都指定 `ros:humble-ros-core`。
 
 ### build_contexts `base=.base`
 
@@ -85,7 +88,7 @@ worker 以模組目錄當 build context，repo 根目錄的 `.base/` 不在 cont
 
 ### 新增模組
 
-1. 建立 `modules/<name>/`，帶完整的 node 和 `Dockerfile`：stage `devel`、`devel-test`（`FROM devel`）、`ARG TEST_TOOLS_IMAGE` 加 `FROM ${TEST_TOOLS_IMAGE}`，以 `ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base` 為基底；`runtime`／`runtime-test` 要嘛都有、要嘛都沒有。`COPY` 的來源（不含 `--from`）必須在模組目錄內。
+1. 建立 `modules/<name>/`，帶完整的 node 和 `Dockerfile`：stage `devel`、`devel-test`（`FROM devel`）、`ARG TEST_TOOLS_IMAGE` 加 `FROM ${TEST_TOOLS_IMAGE}`，以 `ghcr.io/ycpss91255-lab/ros_node-rs:v0.1.0-rc3-rust-base` 為基底；`runtime`／`runtime-test` 要嘛都有、要嘛都沒有。`COPY` 的來源（不含 `--from`）必須在模組目錄內。
 2. 在 `.github/workflows/main.yaml` 的 `build.strategy.matrix.module` 加上 `<name>`。`tests/ci/ci_workflow_test.py` 會比對這份清單和 `modules/*/Dockerfile`，漏加或多加都會失敗。
 3. 在 `modules/<name>/justfile` 必須提供 `test` 與 `lint` recipe，不必改根目錄 `justfile`：根目錄 `just test`／`just lint` 會逐一執行每個 `modules/*/justfile` 的同名 recipe，自動包含新模組。`tests/ci/ci_workflow_test.py` 會在暫存副本中加入一個探針模組檢查這件事，根目錄 recipe 若改成逐一列出模組名稱就會失敗。漏了 `modules/<name>/justfile` 目前沒有測試會發現。
 
