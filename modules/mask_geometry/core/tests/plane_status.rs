@@ -243,6 +243,7 @@ fn zero_inliers_gives_no_plane_even_with_min_inlier_ratio_zero() {
     for &thr in &[1e-12, 1e-13, 1e-14, 1e-15] {
         for seed in 0..8u64 {
             let mut p = params();
+            p.max_tilt_deg = 90.0;
             p.min_inlier_ratio = 0.0;
             p.ransac_distance_threshold_m = thr;
             p.ransac_seed = seed;

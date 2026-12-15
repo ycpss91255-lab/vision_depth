@@ -34,9 +34,9 @@ fn mandatory<T: ParameterVariant + 'static>(
 
 struct CoreParams {
     params: Params,
-    _f64: [MandatoryParameter<f64>; 4],
+    _f64: [MandatoryParameter<f64>; 8],
     _bool: MandatoryParameter<bool>,
-    _i64: [MandatoryParameter<i64>; 3],
+    _i64: [MandatoryParameter<i64>; 4],
     _str: MandatoryParameter<Arc<str>>,
 }
 
@@ -44,6 +44,11 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
     let min_depth_m = mandatory::<f64>(node, "min_depth_m")?;
     let max_depth_m = mandatory::<f64>(node, "max_depth_m")?;
     let plane_fit_enabled = mandatory::<bool>(node, "plane_fit_enabled")?;
+    let min_valid_points = mandatory::<i64>(node, "min_valid_points")?;
+    let min_centroid_z_m = mandatory::<f64>(node, "min_centroid_z_m")?;
+    let max_centroid_z_m = mandatory::<f64>(node, "max_centroid_z_m")?;
+    let max_tilt_deg = mandatory::<f64>(node, "max_tilt_deg")?;
+    let max_plane_rmse_m = mandatory::<f64>(node, "max_plane_rmse_m")?;
     let min_plane_points = mandatory::<i64>(node, "min_plane_points")?;
     let ransac_distance_threshold_m = mandatory::<f64>(node, "ransac_distance_threshold_m")?;
     let ransac_max_iterations = mandatory::<i64>(node, "ransac_max_iterations")?;
@@ -54,6 +59,11 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
         min_depth_m: min_depth_m.get(),
         max_depth_m: max_depth_m.get(),
         plane_fit_enabled: plane_fit_enabled.get(),
+        min_valid_points: min_valid_points.get(),
+        min_centroid_z_m: min_centroid_z_m.get(),
+        max_centroid_z_m: max_centroid_z_m.get(),
+        max_tilt_deg: max_tilt_deg.get(),
+        max_plane_rmse_m: max_plane_rmse_m.get(),
         min_plane_points: min_plane_points.get(),
         ransac_distance_threshold_m: ransac_distance_threshold_m.get(),
         ransac_max_iterations: ransac_max_iterations.get(),
@@ -65,13 +75,22 @@ fn declare_core_params(node: &Node) -> Result<CoreParams, String> {
     Ok(CoreParams {
         params,
         _f64: [
+            min_centroid_z_m,
+            max_centroid_z_m,
+            max_tilt_deg,
+            max_plane_rmse_m,
             min_depth_m,
             max_depth_m,
             ransac_distance_threshold_m,
             min_inlier_ratio,
         ],
         _bool: plane_fit_enabled,
-        _i64: [min_plane_points, ransac_max_iterations, ransac_seed],
+        _i64: [
+            min_valid_points,
+            min_plane_points,
+            ransac_max_iterations,
+            ransac_seed,
+        ],
         _str: centroid_source,
     })
 }

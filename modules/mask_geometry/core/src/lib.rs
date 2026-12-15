@@ -3,6 +3,7 @@ mod input;
 mod linalg;
 mod plane;
 mod rng;
+mod scope;
 mod vec3;
 
 use std::fmt;
@@ -45,6 +46,11 @@ pub struct Params {
     pub min_depth_m: f64,
     pub max_depth_m: f64,
     pub plane_fit_enabled: bool,
+    pub min_valid_points: usize,
+    pub min_centroid_z_m: f64,
+    pub max_centroid_z_m: f64,
+    pub max_tilt_deg: f64,
+    pub max_plane_rmse_m: f64,
     pub min_plane_points: usize,
     pub ransac_distance_threshold_m: f64,
     pub ransac_max_iterations: usize,
@@ -98,6 +104,7 @@ pub enum GeometryError {
         actual: usize,
     },
     InvalidParams(String),
+    OutOfScope(String),
     InvalidIntrinsics(String),
     NoValidDepth {
         masked_pixels: usize,
@@ -121,6 +128,7 @@ impl fmt::Display for GeometryError {
                 "{which} data length {actual} does not match width*height {expected}"
             ),
             GeometryError::InvalidParams(msg) => write!(f, "invalid parameters: {msg}"),
+            GeometryError::OutOfScope(msg) => f.write_str(msg),
             GeometryError::InvalidIntrinsics(msg) => write!(f, "invalid intrinsics: {msg}"),
             GeometryError::NoValidDepth { masked_pixels } => write!(
                 f,
@@ -134,6 +142,7 @@ impl std::error::Error for GeometryError {}
 
 impl Params {
     pub fn validate(&self) -> Result<(), GeometryError> {
+        self.validate_scope()?;
         let invalid = |msg: String| Err(GeometryError::InvalidParams(msg));
         if self.min_depth_m.is_nan() || self.min_depth_m < 0.0 {
             return invalid(format!("min_depth_m {} must be >= 0", self.min_depth_m));
@@ -185,6 +194,14 @@ pub fn compute(
         });
     }
 
+    if points.len() < p.min_valid_points {
+        return Err(GeometryError::OutOfScope(format!(
+            "valid_points {} < min_valid_points {}",
+            points.len(),
+            p.min_valid_points
+        )));
+    }
+
     let fit = if !p.plane_fit_enabled {
         Err(PlaneStatus::Disabled)
     } else if points.len() < p.min_plane_points {
@@ -207,6 +224,8 @@ pub fn compute(
         }
         _ => (centroid(&points), CentroidSource::AllValid),
     };
+
+    p.check_scope(centroid, fit.as_ref().map(|f| f.plane))?;
 
     Ok(Geometry {
         plane: fit.map(|fit| face_camera(fit.plane, centroid)),

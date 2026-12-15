@@ -8,6 +8,11 @@ fn values() -> ParamValues {
         min_depth_m: 0.2,
         max_depth_m: 4.5,
         plane_fit_enabled: false,
+        min_valid_points: 1,
+        min_centroid_z_m: 0.001,
+        max_centroid_z_m: 100.0,
+        max_tilt_deg: 80.0,
+        max_plane_rmse_m: 1.0,
         min_plane_points: 25,
         ransac_distance_threshold_m: 0.004,
         ransac_max_iterations: 150,
@@ -37,6 +42,11 @@ fn every_field_reaches_the_core_params() {
             min_depth_m: 0.2,
             max_depth_m: 4.5,
             plane_fit_enabled: false,
+            min_valid_points: 1,
+            min_centroid_z_m: 0.001,
+            max_centroid_z_m: 100.0,
+            max_tilt_deg: 80.0,
+            max_plane_rmse_m: 1.0,
             min_plane_points: 25,
             ransac_distance_threshold_m: 0.004,
             ransac_max_iterations: 150,
@@ -124,4 +134,25 @@ fn core_range_rules_apply_and_name_the_parameter() {
     let mut v = values();
     v.min_inlier_ratio = 1.5;
     expect_err(&v, "min_inlier_ratio");
+}
+
+#[test]
+fn invalid_scope_limits_are_rejected_before_processing() {
+    let mut v = values();
+    v.min_valid_points = -1;
+    expect_err(&v, "min_valid_points");
+    v.min_valid_points = 0;
+    expect_err(&v, "min_valid_points");
+    let mut v = values();
+    v.min_centroid_z_m = f64::NAN;
+    expect_err(&v, "min_centroid_z_m");
+    let mut v = values();
+    v.max_centroid_z_m = v.min_centroid_z_m / 2.0;
+    expect_err(&v, "max_centroid_z_m");
+    let mut v = values();
+    v.max_tilt_deg = 91.0;
+    expect_err(&v, "max_tilt_deg");
+    let mut v = values();
+    v.max_plane_rmse_m = f64::INFINITY;
+    expect_err(&v, "max_plane_rmse_m");
 }

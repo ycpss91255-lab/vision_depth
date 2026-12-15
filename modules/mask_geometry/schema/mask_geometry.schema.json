@@ -211,6 +211,32 @@
             "input_buffer"
           ],
           "additionalProperties": false
+        },
+        "min_valid_points": {
+          "type": "integer",
+          "format": "finite",
+          "minimum": 1
+        },
+        "min_centroid_z_m": {
+          "type": "number",
+          "format": "finite",
+          "exclusiveMinimum": 0
+        },
+        "max_centroid_z_m": {
+          "type": "number",
+          "format": "finite",
+          "exclusiveMinimum": 0
+        },
+        "max_tilt_deg": {
+          "type": "number",
+          "format": "finite",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "max_plane_rmse_m": {
+          "type": "number",
+          "format": "finite",
+          "minimum": 0
         }
       },
       "required": [
@@ -225,7 +251,12 @@
         "ransac_seed",
         "min_inlier_ratio",
         "centroid_source",
-        "scheduler"
+        "scheduler",
+        "min_valid_points",
+        "min_centroid_z_m",
+        "max_centroid_z_m",
+        "max_tilt_deg",
+        "max_plane_rmse_m"
       ],
       "additionalProperties": false
     }

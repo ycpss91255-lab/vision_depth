@@ -202,3 +202,13 @@ for key in sorted(keys):
     assert schema["properties"][key]["type"] == expected, key
 PY
 }
+
+@test "schema enforces finite scope limits and physical ranges" {
+  bad min_valid_points 0
+  bad min_centroid_z_m 0
+  bad max_centroid_z_m -1
+  bad max_tilt_deg 90.1
+  bad max_tilt_deg -0.1
+  bad max_plane_rmse_m -0.1
+  bad max_plane_rmse_m .inf
+}
