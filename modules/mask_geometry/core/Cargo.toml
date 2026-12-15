@@ -6,3 +6,6 @@ description = "Pure-Rust core of mask_geometry: mask + depth + intrinsics -> poi
 license = "Apache-2.0"
 
 [dependencies]
+
+[dev-dependencies]
+serde_yaml = "0.9"

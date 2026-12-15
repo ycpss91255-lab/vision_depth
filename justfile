@@ -25,3 +25,6 @@ test-lint:
 lint-comments:
     files="$(git -C "{{root}}" ls-files)" && printf '%s\n' "$files" | docker run --rm -i --network none -u "$(id -u):$(id -g)" -v "{{root}}:/repo:ro" -w /repo \
         --entrypoint sh "$(bash "{{root}}/.base/script/ci/testtools_image.sh" "{{root}}/.base")" script/lint/no_comments.sh
+
+scope:
+    just -f "{{root}}/modules/mask_geometry/justfile" scope
