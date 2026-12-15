@@ -13,8 +13,12 @@ fn values() -> ParamValues {
         max_centroid_z_m: 100.0,
         max_tilt_deg: 80.0,
         max_plane_rmse_m: 1.0,
+        min_mask_span_m: 0.0,
+        min_mask_span_sigma: 0.0,
         min_plane_points: 25,
         ransac_distance_threshold_m: 0.004,
+        ransac_distance_sigma_multiplier: 3.0,
+        ransac_max_distance_m: 0.015,
         ransac_max_iterations: 150,
         ransac_seed: 7,
         min_inlier_ratio: 0.6,
@@ -47,8 +51,12 @@ fn every_field_reaches_the_core_params() {
             max_centroid_z_m: 100.0,
             max_tilt_deg: 80.0,
             max_plane_rmse_m: 1.0,
+            min_mask_span_m: 0.0,
+            min_mask_span_sigma: 0.0,
             min_plane_points: 25,
             ransac_distance_threshold_m: 0.004,
+            ransac_distance_sigma_multiplier: 3.0,
+            ransac_max_distance_m: 0.015,
             ransac_max_iterations: 150,
             ransac_seed: 7,
             min_inlier_ratio: 0.6,
@@ -155,4 +163,29 @@ fn invalid_scope_limits_are_rejected_before_processing() {
     let mut v = values();
     v.max_plane_rmse_m = f64::INFINITY;
     expect_err(&v, "max_plane_rmse_m");
+}
+
+#[test]
+fn adaptive_limits_are_finite_and_ordered() {
+    let mut v = values();
+    v.ransac_max_distance_m = v.ransac_distance_threshold_m;
+    core_params(&v).unwrap();
+    v.ransac_max_distance_m *= 0.5;
+    expect_err(&v, "ransac_max_distance_m");
+    for invalid in [0., -1., f64::INFINITY, f64::NAN] {
+        let mut v = values();
+        v.ransac_distance_sigma_multiplier = invalid;
+        expect_err(&v, "ransac_distance_sigma_multiplier");
+        let mut v = values();
+        v.ransac_max_distance_m = invalid;
+        expect_err(&v, "ransac_max_distance_m");
+        if invalid != 0. {
+            let mut v = values();
+            v.min_mask_span_m = invalid;
+            expect_err(&v, "min_mask_span_m");
+            let mut v = values();
+            v.min_mask_span_sigma = invalid;
+            expect_err(&v, "min_mask_span_sigma");
+        }
+    }
 }

@@ -31,9 +31,13 @@
     min_centroid_z_m: 0.749
     max_centroid_z_m: 5.001
     max_tilt_deg: 79.0
-    max_plane_rmse_m: 0.0012
+    max_plane_rmse_m: 0.0045
+    min_mask_span_m: 0.020
+    min_mask_span_sigma: 24.0
     min_plane_points: 10
     ransac_distance_threshold_m: 0.005
+    ransac_distance_sigma_multiplier: 2.5
+    ransac_max_distance_m: 0.015
     ransac_max_iterations: 200
     ransac_seed: 42
     min_inlier_ratio: 0.5

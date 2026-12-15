@@ -77,3 +77,36 @@ fn rmse_limit_uses_the_fitted_plane() {
         format!("plane_rmse_m {rmse:.6} > max_plane_rmse_m 0.000000")
     );
 }
+
+#[test]
+fn span_uses_the_short_side_and_both_limits_are_inclusive() {
+    let mut p = params();
+    let mut d = flat_depth(16, 4, 1.);
+    let run = |p: &mask_geometry_core::Params, d: &mask_geometry_core::DepthImage| {
+        compute(&full_mask(16, 4), d, &intrinsics(), p)
+    };
+    let flat = fitted(&expect_ok(run(&p, &d), "flat"));
+    assert_close(
+        flat.mask_span_m,
+        15_f64.sqrt() / intrinsics().fy,
+        1e-12,
+        "span",
+    );
+    assert_eq!(flat.sigma_perp_m, 0.);
+    assert_eq!(flat.inlier_distance_m, p.ransac_distance_threshold_m);
+    p.min_mask_span_m = flat.mask_span_m;
+    expect_ok(run(&p, &d), "exact span");
+    p.min_mask_span_m = 0.01;
+    assert!(expect_err(run(&p, &d))
+        .to_string()
+        .contains("< min_mask_span_m"));
+    p.min_mask_span_m = 0.;
+    d.data[0] = 1.001;
+    let plane = fitted(&expect_ok(run(&p, &d), "noisy"));
+    p.min_mask_span_sigma = plane.mask_span_m / plane.rmse_m;
+    expect_ok(run(&p, &d), "exact relative limit");
+    p.min_mask_span_sigma += 1.;
+    assert!(expect_err(run(&p, &d))
+        .to_string()
+        .contains("< min_mask_span_sigma"));
+}

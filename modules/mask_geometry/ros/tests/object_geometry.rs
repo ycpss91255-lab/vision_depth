@@ -29,6 +29,10 @@ fn fitted() -> Plane {
         d: 1.4,
         inlier_ratio: 0.875,
         rmse_m: 0.0025,
+        sigma_perp_m: 0.0025,
+        inlier_distance_m: 0.0075,
+        inlier_count: 7,
+        mask_span_m: 0.1,
     }
 }
 

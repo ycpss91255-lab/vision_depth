@@ -212,3 +212,43 @@ PY
   bad max_plane_rmse_m -0.1
   bad max_plane_rmse_m .inf
 }
+
+adaptive_keys() {
+  echo ransac_distance_sigma_multiplier ransac_max_distance_m min_mask_span_m min_mask_span_sigma
+}
+
+@test "parameter file specifies adaptive distance and physical mask limits" {
+  python3 - "${CONFIG}" $(adaptive_keys) <<'PY'
+import sys
+import yaml
+
+with open(sys.argv[1]) as f:
+    params = yaml.safe_load(f)["/**"]["ros__parameters"]
+missing = set(sys.argv[2:]).difference(params)
+assert not missing, sorted(missing)
+PY
+}
+
+@test "schema requires numeric adaptive distance and physical mask limits" {
+  python3 - "${SCHEMA}" $(adaptive_keys) <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    schema = json.load(f)["definitions"]["mask_geometry"]
+missing = set(sys.argv[2:]).difference(schema["required"])
+assert not missing, sorted(missing)
+for key in sys.argv[2:]:
+    assert schema["properties"][key]["type"] == "number", key
+PY
+}
+
+@test "schema rejects nonfinite and out-of-range adaptive limits" {
+  local key
+  for key in $(adaptive_keys) ransac_distance_threshold_m; do
+    bad "$key" .inf
+    bad "$key" -1.0
+  done
+  bad ransac_distance_sigma_multiplier 0.0
+  bad ransac_max_distance_m 0.0
+}

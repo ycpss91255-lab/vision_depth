@@ -154,3 +154,31 @@ fn plane_inliers_falls_back_to_all_valid_when_too_few_points() {
     let all = expected_points(&mask, &depth, &k, &p);
     assert_point_close(g.centroid, centroid(&all), 1e-12, "all-valid centroid");
 }
+
+#[test]
+fn adaptive_refit_matches_fixed_distance_on_all_points() {
+    let mut p = params();
+    p.centroid_source = CentroidSource::PlaneInliers;
+    p.ransac_distance_threshold_m = 0.001;
+    let (mask, mut depth, _, _) = plane_with_far_outliers();
+    for d in depth.data.iter_mut().step_by(17) {
+        *d += 0.012;
+    }
+    let run =
+        |p: &mask_geometry_core::Params| expect_ok(compute(&mask, &depth, &intrinsics(), p), "fit");
+    let adaptive = run(&p);
+    let plane = fitted(&adaptive);
+    let thr = plane.inlier_distance_m;
+    assert!(thr > p.ransac_distance_threshold_m && thr < p.ransac_max_distance_m);
+    assert_eq!(thr, plane.sigma_perp_m * p.ransac_distance_sigma_multiplier);
+    let inliers = true_inliers(&adaptive.points, plane.normal, plane.d, thr);
+    assert_eq!(inliers.len(), plane.inlier_count);
+    assert_eq!(adaptive.centroid, centroid(&inliers));
+    p.ransac_distance_threshold_m = thr;
+    p.ransac_max_distance_m = thr;
+    let fixed = fitted(&run(&p));
+    assert_eq!(fixed.normal, plane.normal);
+    assert_eq!(fixed.d, plane.d);
+    assert_eq!(fixed.rmse_m, plane.rmse_m);
+    assert_eq!(fixed.mask_span_m, plane.mask_span_m);
+}
