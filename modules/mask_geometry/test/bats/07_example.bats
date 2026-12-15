@@ -28,6 +28,10 @@ run_example() {
   run_example
   [ "${status}" -eq 0 ]
   [ "${lines[-1]}" = "E2E PASS" ]
+  [ "$(grep -c ' PASS$' <<<"${output}")" -eq 14 ]
+  grep -qE '^geometries\[0\]\.centroid\.y +\| +0\.005000 +\| +0\.005000 +\| +0\.000001 +\| +PASS$' <<<"${output}"
+  grep -qE '^geometries\[0\]\.coef\.a +\| +0\.000000 +\| +0\.000000 ' <<<"${output}"
+  [ "$(grep -cE '^\[|^Starting >>>' <<<"${output}")" -eq 0 ]
 }
 
 @test "e2e rejects a wrong point count in a temporary copy" {
@@ -47,4 +51,16 @@ PY
   [ "${status}" -ne 0 ]
   [ "${lines[-1]}" = "E2E FAIL" ]
   grep -E 'n_points.*FAIL|FAIL.*n_points' <<<"${output}"
+  grep -F "[mask_geometry]: request 'example'" <<<"${output}"
+}
+
+@test "e2e reports FAIL, never PASS, when it is terminated part way" {
+  local bin="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${bin}"
+  printf '#!/bin/sh\nkill -TERM "$PPID"\n' >"${bin}/timeout"
+  chmod +x "${bin}/timeout"
+  run env "PATH=${bin}:${PATH}" script/e2e.sh
+  echo "exit=${status} ${output}"
+  [ "${status}" -ne 0 ]
+  [ "${lines[-1]}" = "E2E FAIL" ]
 }
