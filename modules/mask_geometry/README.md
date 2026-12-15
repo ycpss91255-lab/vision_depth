@@ -285,6 +285,7 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 - 從 release 建置產生的 `ros-env` 的 `interfaces.rs` 取得套件清單，確認包含兩個自建套件，逐一檢查 `lib<pkg>__rosidl_typesupport_c.so`。
 - 對 `lib/mask_geometry_ros/` 下每個 ELF 執行檔跑 `ldd`，列出缺少的函式庫或符號版本。
+- 執行 base 的共用煙霧測試，確認兩個 entrypoint 檔案可執行、有 `bash`（映像沒有重現性紀錄，該組檢查會略過）。
 - 確認兩個執行檔、launch 和參數檔已安裝，分別以 `ros2 run` 和 `ros2 launch` 啟動，在 60 秒內用 `node_ready` 確認就緒。
 
 ## 測試

@@ -72,6 +72,7 @@ RUN find /opt/{app,vision_interfaces,pipeline_scheduler_msgs}/install \
 FROM ${RUNTIME_IMAGE} AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 RUN --mount=type=bind,from=base,source=dist/script/docker/build,target=/tmp/apt \
+    --mount=type=bind,from=base,source=dist/script/docker/build/80-base-retries,target=/etc/apt/apt.conf.d/80-base-retries \
     bash /tmp/apt/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
         "ros-${ROS_DISTRO}-tf2-msgs" \
         "ros-${ROS_DISTRO}-rosbag2-interfaces" && \
@@ -87,6 +88,9 @@ CMD ["bash"]
 
 FROM runtime AS runtime-test
 COPY --from=test-tools-stage /opt/bats /opt/bats
+COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats
+ENV BATS_LIB_PATH="/usr/lib/bats"
+COPY --from=base /dist/test/bats/smoke/shared/ /smoke_test/
 COPY --from=builder /ros-env-packages /smoke_test/ros-env-packages
 COPY test/bats/smoke/runtime-test/ /smoke_test/
 RUN /opt/bats/bin/bats /smoke_test/
