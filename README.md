@@ -31,13 +31,16 @@ vision 系統的**深度模組集合**。輸入是 mask 加上深度影像，輸
 ```sh
 just test   # tests/ci/ci_workflow_test.py（CI 設定的靜態檢查）、tests/lint 的 bats，再跑每個模組的 just test
 just lint   # 每個模組的 just lint（clippy、rustfmt、程式內無參數預設值），再跑禁止註解檢查
+just e2e    # 逐一執行每個模組的合成範例
 ```
+
+`just e2e` 會自動準備測試映像與 Cargo 相依套件，再於隔離的容器中建置並啟動 ROS 2 node。[mask_geometry 範例](modules/mask_geometry/example/) 的 `input.json` 包含影像尺寸、相機內參 K、毫米深度矩陣與各物體的 mask。`expected.json` 列出保留物體的點數、質心、平面係數、浮點絕對容差，以及最終狀態與跳過原因。逐項比對和 node 關閉都成功時，最後一行為 `E2E PASS`。比對失敗、逾時或 node 異常結束時，指令以非零結束碼退出。
 
 `tests/ci/ci_workflow_test.py`（`python3 -I tests/ci/ci_workflow_test.py`，在 repo 根目錄執行，需要 PyYAML）逐項印出 PASS／FAIL，任一項失敗則結束碼為 1。檢查項目：
 - `main.yaml` 的觸發條件、`merge-group-trust`、`build` matrix 與 build-worker 參數、`gate` 的名稱、`if: always()`、`needs` 和步驟；
 - 舊的 `gate.yml` 已移除，`.base/.version` 的版本正確；
 - `setup.toml` 的 image rules 依序是 `@basename`、`prefix:docker_`、`suffix:_ws`，沒有 `string:` 規則；
-- 根目錄 `justfile` 的 `test`、`lint` 會跑每個 `modules/*/justfile`：用 stub 取代 `just`、`docker`，在系統暫存目錄的複本加一個探針模組實際執行 recipe，所以手寫的模組清單會漏掉探針；
+- 根目錄 `justfile` 的 `test`、`lint`、`e2e` 會跑每個 `modules/*/justfile`。檢查時用 stub 取代 `just`、`docker`，在系統暫存目錄的複本加一個探針模組實際執行 recipe，所以手寫的模組清單會漏掉探針；
 - 每個模組 Dockerfile 的 stage 結構、基底映像，以及 `COPY` 來源都在模組目錄內。
 
 ### 禁止註解

@@ -6,6 +6,9 @@ test:
     just -f "{{root}}/justfile" test-lint
     for j in "{{root}}"/modules/*/justfile; do just -f "$j" test || exit 1; done
 
+e2e:
+    for j in "{{root}}"/modules/*/justfile; do just -f "$j" e2e || exit 1; done
+
 test-ci:
     docker run --rm --network none -u "$(id -u):$(id -g)" -v "{{root}}:/repo:ro" -w /repo \
         -v "$(command -v just):/usr/local/bin/just:ro" \

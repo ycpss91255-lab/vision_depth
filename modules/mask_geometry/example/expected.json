@@ -1,0 +1,19 @@
+{
+  "geometries": [
+    {
+      "prompt_name": "panel",
+      "instance_id": 7,
+      "n_points": 16,
+      "centroid": [0.004, 0.005, 2.0],
+      "coef": [0.0, 0.0, -1.0, 2.0]
+    }
+  ],
+  "abs_tol": {
+    "centroid": 0.000001,
+    "coef": 0.000001
+  },
+  "status": {
+    "state": "DONE",
+    "detail": "skipped 1 object: panel/3: no valid depth point in mask (8 masked pixels)"
+  }
+}
