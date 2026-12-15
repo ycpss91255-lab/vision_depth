@@ -21,3 +21,4 @@ for heading, end in [("## 適用範圍", r"^#{1,2} "), ("### 實測結果", r"^#
 Path(sys.argv[1]).write_text(text.strip("\n") + "\n")
 PY
 diff -u scope/table.md "$tmp/readme.md"
+python3 test/adaptive_scope.py "$tmp/first/trials.csv"
