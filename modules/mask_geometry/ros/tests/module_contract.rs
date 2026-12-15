@@ -193,7 +193,7 @@ fn param_file_scheduler_parameters() {
 fn param_file_scheduler_defaults() {
     let s = &ros_parameters()["scheduler"];
     assert_eq!(s["step"].as_str(), Some("mask_geometry"));
-    assert_eq!(s["node"].as_str(), Some("/pipeline_scheduler"));
+    assert_eq!(s["node"].as_str(), Some("/vision/pipeline_scheduler"));
     assert_eq!(s["wiring"]["enabled"].as_bool(), Some(true));
     assert_eq!(s["input_buffer"].as_i64(), Some(8));
 }

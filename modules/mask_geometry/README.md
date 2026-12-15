@@ -215,7 +215,7 @@ y = (v - cy) · z / fy
 | `qos.<input\|output>.<port>.history` | string | `keep_last` | `keep_last`／`keep_all` | |
 | `qos.<input\|output>.<port>.depth` | integer | `10` | `>= 1` | `keep_last` 的深度 |
 | `scheduler.step` | string | `mask_geometry` | 非空 | 本 node 回應的步驟名稱（部署參數檔覆蓋） |
-| `scheduler.node` | string | `/pipeline_scheduler` | 絕對 node 名稱 | 排程器 node；端點為 `<node>/step_command`、`/step_status`、`/wiring` |
+| `scheduler.node` | string | `/vision/pipeline_scheduler` | 絕對 node 名稱 | 排程器 node；端點為 `<node>/step_command`、`/step_status`、`/wiring` |
 | `scheduler.wiring.enabled` | bool | `true` | | 是否套用接線公告 |
 | `scheduler.input_buffer` | integer | `8` | `>= 1` | 保留配對輸入的 request_id 數，見〈配對與排程器整合〉 |
 
