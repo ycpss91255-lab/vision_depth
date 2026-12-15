@@ -9,6 +9,8 @@ from pipeline_scheduler_msgs.msg import StepCommand, StepStatus
 from sensor_msgs.msg import CameraInfo, Image
 from vision_interfaces.msg import Frame, Instance, RequestHeader, SegmentationResult, ObjectGeometryArray
 
+ROW = "{:<27} | {:>9} | {:>9} | {:>9} | {}"
+
 
 def request(data):
     w, h = data["width"], data["height"]
@@ -28,15 +30,25 @@ def request(data):
     return frame, SegmentationResult(header=header, prompt_name=data["prompt_name"], instances=instances)
 
 
+def text(value):
+    if not isinstance(value, float):
+        return str(value)
+    shown = f"{value:.6f}"
+    return shown.lstrip("-") if float(shown) == 0 else shown
+
+
 def compare(status, geometries, expected):
     results = []
+    rows = [ROW.format("item", "actual", "expected", "tolerance", "result")]
 
     def check(name, actual, want, tol=None):
         ok = actual == want if tol is None else abs(actual - want) <= tol
         results.append(ok)
-        print(name, actual, want, "-" if tol is None else tol, "PASS" if ok else "FAIL", sep=" | ")
+        if tol is not None:
+            actual, want, tol = float(actual), float(want), float(tol)
+        shown = ("-" if tol is None else text(tol))
+        rows.append(ROW.format(name, text(actual), text(want), shown, "PASS" if ok else "FAIL"))
 
-    print("item | actual | expected | tolerance | result")
     check("state", {StepStatus.DONE: "DONE", StepStatus.FAILED: "FAILED"}[status.state], expected["status"]["state"])
     check("detail", status.detail, expected["status"]["detail"])
     check("geometries", len(geometries), len(expected["geometries"]))
@@ -49,10 +61,10 @@ def compare(status, geometries, expected):
         for key, axes, values in (("centroid", "xyz", centroid), ("coef", "abcd", g.plane.coef)):
             for axis, value, target in zip(axes, values, want[key], strict=True):
                 check(prefix + key + "." + axis, value, target, expected["abs_tol"][key])
-    return all(results)
+    return all(results), "".join(row + "\n" for row in rows)
 
 
-def run(node, example):
+def run(node, example, report):
     frame, seg = request(json.loads((example / "input.json").read_text()))
     expected = json.loads((example / "expected.json").read_text())
     cmd = StepCommand(request_id=frame.header.request_id, step="depth", mode=StepCommand.ONCE,
@@ -77,7 +89,8 @@ def run(node, example):
         deadline = time.monotonic() + seconds
         while not condition():
             if time.monotonic() >= deadline:
-                raise TimeoutError(label)
+                raise TimeoutError(f"{label}: nothing within {seconds} s "
+                                   f"(step_status: {len(statuses)}, geometry: {len(arrays)})")
             rclpy.spin_once(node, timeout_sec=0.1)
 
     wait_for(lambda: all(p.get_subscription_count() for p in (command, frames, masks))
@@ -87,14 +100,16 @@ def run(node, example):
     masks.publish(seg)
     command.publish(cmd)
     wait_for(lambda: statuses and (arrays or statuses[-1].state == StepStatus.FAILED), 15, "step result")
-    return compare(statuses[-1], arrays[0].geometries if arrays else [], expected)
+    ok, table = compare(statuses[-1], arrays[0].geometries if arrays else [], expected)
+    report.write_text(table)
+    return ok
 
 
 if __name__ == "__main__":
     rclpy.init()
     node = rclpy.create_node("e2e_scheduler")
     try:
-        sys.exit(not run(node, Path(sys.argv[1])))
+        sys.exit(not run(node, Path(sys.argv[1]), Path(sys.argv[2])))
     finally:
         node.destroy_node()
         rclpy.shutdown()

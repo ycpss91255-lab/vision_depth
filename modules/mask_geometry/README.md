@@ -275,7 +275,7 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 - [input.json](example/input.json) 的 `width`、`height` 是影像寬高。`k` 按列展開 3×3 內參矩陣。`encoding` 為 `16UC1`，`depth_mm` 每列以毫米記錄深度，0 表示無讀值。`instances` 共用 `prompt_name`，每筆含 `instance_id` 和與深度同尺寸的 `mask`（255 選取，0 排除）。
 - [expected.json](example/expected.json) 的 `geometries` 依輸出順序列出 `prompt_name`、`instance_id`、`n_points`、`centroid`（x、y、z，公尺）與 `coef`（a、b、c、d）。`abs_tol` 分別指定質心與平面係數各分量的絕對容差，其餘欄位須完全相符。`status` 記錄最終 `state` 和 `detail`。
 
-範例中的 `panel/7` 是距相機 2 公尺的平面，共 16 點。`panel/3` 的 8 個像素都沒有有效深度，因此只在 `detail` 記錄跳過原因。輸出逐項列出實際值、預期值、容差與 PASS 或 FAIL。比對成功且 node 收到 SIGINT 後以 0 結束，才會印出 `E2E PASS`。失敗或逾時會印出 `E2E FAIL` 並以非零結束碼退出。要改用另一組 JSON，可在容器內執行 `script/e2e.sh <範例目錄>`，省略目錄時讀取 `example/`。
+範例中的 `panel/7` 是距相機 2 公尺的平面，共 16 點。`panel/3` 的 8 個像素都沒有有效深度，因此只在 `detail` 記錄跳過原因。輸出逐項列出實際值、預期值、容差與 PASS 或 FAIL，浮點數固定印 6 位小數。colcon 與 launch（含 node 紀錄）的訊息平時不顯示，只在該步驟失敗時完整印出。比對成功且 node 收到 SIGINT 後以 0 結束，才會印出 `E2E PASS`。失敗或逾時會印出 `E2E FAIL` 並以非零結束碼退出。要改用另一組 JSON，可在容器內執行 `script/e2e.sh <範例目錄>`，省略目錄時讀取 `example/`。
 
 ## 測試
 

@@ -8,14 +8,14 @@ from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 
 
-def main(example):
+def main(example, report):
     script = Path(__file__).parent
     share = Path(get_package_share_directory("mask_geometry_ros"))
     node = IncludeLaunchDescription(
         AnyLaunchDescriptionSource(str(share / "launch/mask_geometry.launch.xml")),
         launch_arguments={"deploy_param_file": str(script / "e2e.param.yaml")}.items())
     client = ExecuteProcess(
-        cmd=[sys.executable, str(script / "e2e_client.py"), example], output="screen")
+        cmd=[sys.executable, str(script / "e2e_client.py"), example, report], output="screen")
     codes = {}
 
     def on_exit(event, context):
@@ -30,4 +30,4 @@ def main(example):
 
 
 if __name__ == "__main__":
-    sys.exit(not main(sys.argv[1]))
+    sys.exit(not main(sys.argv[1], sys.argv[2]))
