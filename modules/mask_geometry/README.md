@@ -12,7 +12,7 @@
 | `schema/mask_geometry.schema.json` | 參數檔的 JSON Schema |
 | `launch/mask_geometry.launch.xml` | launch 檔 |
 | `module.toml` | 給 pipeline_scheduler 的輸入輸出宣告 |
-| `Dockerfile`、`justfile` | 測試映像與 `just test`／`just lint` |
+| `Dockerfile`、`justfile` | 測試映像與 `just test`／`just lint`／`just e2e` |
 
 由排程器指揮（`StepCommand`／`StepStatus`／接線公告，pipeline_scheduler `v0.2.0-rc2`），見〈配對與排程器整合〉。
 
@@ -267,6 +267,15 @@ FAILED 只有兩類：輸入錯誤，以及 mask 內沒有任何有效深度點�
 
 - `DEGENERATE_SAMPLE_MAX_SIN = 1e-9`：RANSAC 3 點樣本的兩條邊 `a`、`b` 若 `|a×b| <= 1e-9·|a|·|b|`（兩邊夾角的 sin ≤ 1e-9），視為退化，跳過這次取樣。
 - `MIN_INLIER_SPREAD_RATIO = 1e-9`：精修時 inlier 散佈矩陣的特徵值須滿足 λ_mid > 1e-9·λ_max，否則（點近似共線，平面不唯一）→ `Collinear`。
+
+## 合成範例
+
+在模組目錄執行 `just e2e`。首次執行會建置測試映像並執行 `cargo fetch`。接著在 `--network none --ipc private` 的容器內用 colcon 建置 `mask_geometry_ros`，以 repo 的 launch 檔和 `script/e2e.param.yaml` 啟動 node。client 發布 `Frame` 和 `SegmentationResult` 後送出一次 `StepCommand.ONCE`。
+
+- [input.json](example/input.json) 的 `width`、`height` 是影像寬高。`k` 按列展開 3×3 內參矩陣。`encoding` 為 `16UC1`，`depth_mm` 每列以毫米記錄深度，0 表示無讀值。`instances` 共用 `prompt_name`，每筆含 `instance_id` 和與深度同尺寸的 `mask`（255 選取，0 排除）。
+- [expected.json](example/expected.json) 的 `geometries` 依輸出順序列出 `prompt_name`、`instance_id`、`n_points`、`centroid`（x、y、z，公尺）與 `coef`（a、b、c、d）。`abs_tol` 分別指定質心與平面係數各分量的絕對容差，其餘欄位須完全相符。`status` 記錄最終 `state` 和 `detail`。
+
+範例中的 `panel/7` 是距相機 2 公尺的平面，共 16 點。`panel/3` 的 8 個像素都沒有有效深度，因此只在 `detail` 記錄跳過原因。輸出逐項列出實際值、預期值、容差與 PASS 或 FAIL。比對成功且 node 收到 SIGINT 後以 0 結束，才會印出 `E2E PASS`。失敗或逾時會印出 `E2E FAIL` 並以非零結束碼退出。要改用另一組 JSON，可在容器內執行 `script/e2e.sh <範例目錄>`，省略目錄時讀取 `example/`。
 
 ## 測試
 
