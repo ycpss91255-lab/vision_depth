@@ -10,10 +10,10 @@ from sensor_msgs.msg import CameraInfo, Image
 from vision_interfaces.msg import (Frame, Instance, ObjectGeometryArray,
                                    RequestHeader, SegmentationResult)
 
-W, H = 8, 6
+W, H = 20, 18
 FX = FY = 500.0
-CX, CY = 3.5, 2.5
-RECT_U, RECT_V = range(2, 6), range(1, 5)
+CX, CY = 9.5, 8.5
+RECT_U, RECT_V = range(2, 18), range(1, 17)
 PROMPT = "A"
 
 
@@ -69,7 +69,7 @@ def request(request_id, scenario):
     instances = {
         "valid": [rect],
         "invalid": [rect],
-        "partial": [instance(3, mask(lambda u, v: v == 0)), rect],
+        "partial": [instance(3, mask(lambda u, v: v == 0 and u < 8)), rect],
         "empty": [],
     }[scenario]
     s = SegmentationResult()

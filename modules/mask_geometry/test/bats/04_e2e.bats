@@ -71,7 +71,7 @@ gs = arrays[0]["geometries"]
 assert len(gs) == 1, gs
 g = gs[0]
 assert (g["prompt_name"], g["instance_id"]) == ("A", 7), g
-assert g["n_points"] == 16, g
+assert g["n_points"] == 256, g
 for got, want in zip(g["centroid"], [0.0, 0.0, 1.5]):
     assert abs(got - want) < 1e-6, ("centroid", g["centroid"])
 for got, want in zip(g["coef"], [0.0, 0.0, -1.0, 1.5]):
