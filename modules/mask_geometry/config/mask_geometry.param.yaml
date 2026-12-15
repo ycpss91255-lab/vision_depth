@@ -33,7 +33,7 @@
     max_tilt_deg: 79.0
     max_plane_rmse_m: 0.0045
     min_mask_span_m: 0.020
-    min_mask_span_sigma: 20.0
+    min_mask_span_sigma: 24.0
     min_plane_points: 10
     ransac_distance_threshold_m: 0.005
     ransac_distance_sigma_multiplier: 2.5
