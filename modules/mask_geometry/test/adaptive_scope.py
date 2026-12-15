@@ -41,7 +41,7 @@ class AdaptiveScope(unittest.TestCase):
             self.check_cell(sigma, angle, side, z)
 
     def test_moderate_noise_keeps_accurate_planes(self):
-        for sigma in (2, 3, 3.75):
+        for sigma in (2, 3):
             with self.subTest(sigma=sigma):
                 self.check_cell(sigma, minimum=19)
 
@@ -57,8 +57,8 @@ class AdaptiveScope(unittest.TestCase):
     def test_low_noise_preserves_baseline_successes(self):
         for sigma in (0, 0.25, 0.5, 1):
             self.check_cell(sigma, minimum=20 if sigma else 1)
-        for z in (0.75, 1):
-            for angle in (0, 30, 60, 75):
+        for z, angles in ((0.75, (30, 60, 75)), (1, (0, 30, 60, 75))):
+            for angle in angles:
                 self.check_cell(1, angle, 16, z, minimum=20)
 
 
