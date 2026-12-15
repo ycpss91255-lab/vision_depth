@@ -205,3 +205,34 @@ wait_ready() {
   [ "${rc}" -eq 0 ]
   [ ! -e "${READY_FILE}" ] || { echo "ready file left: $(cat "${READY_FILE}")"; false; }
 }
+
+check_pre_spin_shutdown() {
+  require_ready_bin
+  local sig="$1" hook="${BATS_TEST_TMPDIR}/pre_spin_signal.so" gate="${BATS_TEST_TMPDIR}/spin"
+  local bin="${NODE_WS}/install/${PKG}/lib/${PKG}/${NODE_NAME}" rc=0
+  cc -shared -fPIC -o "${hook}" "${MG_SRC}/test/fixtures/pre_spin_signal.c" -ldl
+  start_node env LD_PRELOAD="${hook}" TEST_READY_FILE="${READY_FILE}" TEST_SIGNAL="${sig}" TEST_ALLOW_SPIN="${gate}" \
+    "${bin}" --ros-args -r __ns:=/t --params-file "$(repo_params)"
+  wait_ready
+  for _ in $(seq 1 50); do
+    grep -q "raised SIG${sig} before spin" "${NODE_LOG}" && break
+    sleep 0.1
+  done
+  grep -q "raised SIG${sig} before spin" "${NODE_LOG}" || { dump_node_log; false; }
+  sleep 1
+  touch "${gate}"
+  wait_gone "${NODE_PID}" || { dump_node_log; false; }
+  wait "${NODE_PID}" || rc=$?
+  NODE_PID=""
+  echo "node exit code: ${rc}"
+  [ "${rc}" -eq 0 ]
+  [ ! -e "${READY_FILE}" ]
+}
+
+@test "shutdown before spin: SIGINT exits 0 and deletes the ready file" {
+  check_pre_spin_shutdown INT
+}
+
+@test "shutdown before spin: SIGTERM exits 0 and deletes the ready file" {
+  check_pre_spin_shutdown TERM
+}
