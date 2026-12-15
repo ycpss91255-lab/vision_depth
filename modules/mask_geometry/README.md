@@ -139,7 +139,7 @@ ros2 run mask_geometry_ros node_ready /vision/mask_geometry   # 0 就緒、1 未
 | 內參 | `Intrinsics { fx, fy, cx, cy }` | 針孔模型，單位像素；只用內參，外參由機器人 tf 負責（D28） |
 | 參數 | `Params` | 見〈參數〉 |
 
-**無效深度**（不產生點、不計入有效點數）：`0`（沒有讀值）、`NaN`、`±inf`，以及落在 `[min_depth_m, max_depth_m]` 閉區間之外的值。
+**無效深度**（不產生點、不計入有效點數）：`0`（沒有讀值）、`NaN`、`±inf`，以及落在 `[min_depth_m, max_depth_m]` 閉區間之外的值。核心將上下限轉成與深度值相同的 `f32` 精度再比較，`16UC1` 與 `32FC1` 都包含兩端。
 
 > 相機常見的 16UC1（毫米）深度，轉成公尺由 ROS 外層處理（見〈輸入轉換〉）；核心只吃公尺。
 
